@@ -1,0 +1,46 @@
+{
+  "name": "@checknetworks/api",
+  "version": "2.0.0-pre.4",
+  "description": "The official JavaScript and TypeScript client for the Check Networks API.",
+  "keywords": [
+    "checknetworks",
+    "nbn",
+    "opticomm",
+    "sip",
+    "api",
+    "sdk"
+  ],
+  "homepage": "https://help.checknetworks.tools/api/overview/",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/client.test.mjs"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
