@@ -19,7 +19,7 @@ The client's version is the API document's version.
 ## Install
 
 ```
-npm install @checknetworks/api
+npm install @checknetworks/sdk
 ```
 
 Node 18 or later. It calls the API with `fetch`. Keep your Client Secret on a
@@ -36,7 +36,7 @@ under **Company Settings → Integrations → API Keys**. A sandbox secret start
 ## Token, ping and a first read
 
 ```ts
-import { SANDBOX_BASE_URL, createCheckNetworksClient } from "@checknetworks/api";
+import { SANDBOX_BASE_URL, createCheckNetworksClient } from "@checknetworks/sdk";
 
 const cn = createCheckNetworksClient({
   clientId: process.env.CN_CLIENT_ID!,

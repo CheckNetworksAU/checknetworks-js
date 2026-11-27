@@ -1,6 +1,6 @@
 {
-  "name": "@checknetworks/api",
-  "version": "2.0.0-pre.4",
+  "name": "@checknetworks/sdk",
+  "version": "2.0.0-pre.6",
   "description": "The official JavaScript and TypeScript client for the Check Networks API.",
   "keywords": [
     "checknetworks",

@@ -856,6 +856,28 @@ export interface paths {
         patch: operations["update_account_user"];
         trace?: never;
     };
+    "/data/capacity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check whether a premises' path has room for more services
+         * @description Before placing many orders in one area, ask whether the path that would serve them has room. The path is the one an order at this premises would ride: our NNI to the carrier at the premises' POI and, for a Layer 2 handoff, your own interconnect as well. The answer is `hasCapacity` only; no headroom, utilisation or contracted figure is returned.
+         *
+         *     The check is advice. An order placed while it answers false is still accepted and built; a path over capacity is slower at busy times, not refused.
+         */
+        get: operations["get_data_capacity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/data/layer2/destinations": {
         parameters: {
             query?: never;
@@ -870,10 +892,6 @@ export interface paths {
          *     The active Layer 2 link destinations available to your account — the outer
          *     VLANs (S-Tags) on your customer interconnects, where a Layer 2 service can
          *     be handed off to you.
-         *
-         *     **Not offered at the moment.** Layer 2 handoff is unavailable, so there is
-         *     nothing to order on, and every request answers 422 with the reason, as
-         *     `POST /data/provisioning/layer2` does.
          *
          *     Each destination's carrier is derived from its Point of Interconnect. A
          *     single-tag interconnect carries all your services on one outer VLAN across
@@ -963,6 +981,145 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/data/orders/delayed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delayed Orders
+         * @description >**Required Scope(s):** data:read
+         *
+         *     Lists your Delayed Orders — orders scheduled for a future submission
+         *     time, whichever network they are for. The hold is Check Networks'
+         *     own: nothing is sent to any carrier until a Delayed Order submits.
+         *     An order the carrier asked us to try again is not listed: it is in
+         *     progress, and we resend it ourselves.
+         *
+         *     Paged like every list. `q` searches the pending reference, your order
+         *     reference and the location id.
+         */
+        get: operations["get_data_delayed_orders"];
+        put?: never;
+        /**
+         * Create a Delayed Order
+         * @description >**Required Scope(s):** data:create
+         *
+         *     Limit: 30 per minute for the account (carrier write).
+         *
+         *     Places a Connect order and HOLDS it until `submitTimestamp` —
+         *     nothing is sent to the carrier until then. Creation is
+         *     Opticomm-shaped today (the one network whose delayed lane is Check
+         *     Networks' own; nbn delayed orders are the carrier's surface at
+         *     /nbn/orders/delayed). Use the Opticomm Service Qualification API to
+         *     find selectable options first.
+         *
+         *     The order takes the end user and the add-ons as `POST /data/orders`
+         *     does. Left out, `addons` attaches the plan's default add-ons; a list
+         *     attaches exactly that list; an empty list attaches none. Add-ons start
+         *     billing when the carrier accepts the order, once it is sent.
+         *
+         *     Delayed Orders can be rescheduled, submitted immediately, or
+         *     cancelled (at no cost) any time before submission.
+         */
+        post: operations["post_data_delayed_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/orders/delayed/{delayedOrderRef}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a Delayed Order
+         * @description >**Required Scope(s):** data:read
+         *
+         *     Returns the full detail of a Delayed Order — the Connect order fields
+         *     it was created with and its scheduled submission time.
+         */
+        get: operations["get_data_delayed_order"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a Delayed Order
+         * @description >**Required Scope(s):** data:delete
+         *
+         *     Cancels a Delayed Order before it submits. This is purely local —
+         *     nothing was ever sent to the carrier, so cancellation is free. A
+         *     409 is returned if the order has just been submitted by the
+         *     scheduler and can no longer be cancelled.
+         */
+        delete: operations["delete_data_delayed_order"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/orders/delayed/{delayedOrderRef}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the Submission Time for a Delayed Order
+         * @description >**Required Scope(s):** data:update
+         *
+         *     Changes when a Delayed Order will be submitted to its carrier. The
+         *     order remains held (nothing is sent) until the new time.
+         */
+        patch: operations["patch_data_delayed_order_reschedule"];
+        trace?: never;
+    };
+    "/data/orders/delayed/{delayedOrderRef}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Submit a Delayed Order Immediately
+         * @description >**Required Scope(s):** data:update
+         *
+         *     Limit: 30 per minute for the account (carrier write).
+         *
+         *     Submits a Delayed Order to its carrier now, instead of waiting for
+         *     its scheduled submission time.
+         */
+        patch: operations["patch_data_delayed_order_submit"];
         trace?: never;
     };
     "/data/orders/{orderId}": {
@@ -1129,8 +1286,9 @@ export interface paths {
          *     The simplified provisioning step for a Layer 2 pass-through service.
          *     Call it after placing the order.
          *
-         *     **Not offered at the moment.** Layer 2 handoff is unavailable, and every
-         *     request answers 422 with the reason. Provision the order as IPoE instead.
+         *     The service is not billed from its build: billing starts once its path to
+         *     your interconnect is applied, on the day it is first seen live or 10
+         *     business days after the path is applied, whichever comes first.
          *
          *     The optional `handoff` names one of your Layer 2 link destinations
          *     (as listed by `GET /data/layer2/destinations`). Omit it and the
@@ -1327,7 +1485,8 @@ export interface paths {
          *       address, in the shape `GET /outages` gives. Each carries what you need
          *       to report it: `cause`, `premisesAffected`, and `serviceCounts`, the
          *       count of services hit by each affected type (null for a type we have
-         *       no count of).
+         *       no count of), and `updates`, each update we posted on it with its
+         *       time, newest last.
          *     - `plannedWork`: the maintenance windows you were sent notice of whose
          *       area takes in the service's address. A window that names no area
          *       covers every service it was noticed for.
@@ -1839,7 +1998,7 @@ export interface paths {
          *     that logs on to Check Networks' own RADIUS, while PPPoE is offered.
          *     Anything else is `422` and nothing is changed:
          *
-         *     - PPPoE is not offered yet (every service logs on over IPoE today);
+         *     - PPPoE is not offered (Check Networks has switched it off);
          *     - the service is not live (suspended or cancelled);
          *     - the service logs on at the carrier, which holds its password;
          *     - the service does not log on with a password at all (IPoE).
@@ -2347,12 +2506,14 @@ export interface paths {
                  */
                 appointmentSlotType?: "AM" | "PM" | "AHA" | "CA";
                 /**
-                 * @description (Optional) Priority Assist required or not.
+                 * @description (Optional) Priority Assist required or not: `true`/`false` or `1`/`0`.
                  *     Priority timeslots will only be returned if "true" and the Appointment SLA value is "Standard".
                  *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-                 *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the query is refused with a 422 on `priorityAssist` before the carrier is asked.
+                 *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user); otherwise the query is refused with a 422 on `priorityAssist` before the carrier is asked.
                  */
                 priorityAssist?: boolean;
+                /** @description (Optional) Ours, not the carrier's: the number of the end user the appointment is for, as `POST /data/orders` takes it. With `priorityAssist` "true" it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`. Left out, the account's own registration counts, or the one on your own end user (made when you register yourself); another end user's counts only when named. */
+                endUser?: string;
                 /**
                  * @description (Conditional) For FTTN/C Fibre Uplift appointments only.
                  *     Specify as "Fibre" if uplifting a FTTN or FTTC location to Fibre.
@@ -2697,6 +2858,214 @@ export interface paths {
          *     on. This call needs an `Idempotency-Key` header.
          */
         patch: operations["patch_add_appointment"];
+        trace?: never;
+    };
+    "/nbn/orders/delayed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delayed Orders
+         * @description Lists your Delayed Orders — orders scheduled for a future submission
+         *     time. Nothing is sent to the carrier until a Delayed Order submits.
+         *     An order the carrier asked us to try again is not listed: it is in
+         *     progress, and we resend it ourselves.
+         */
+        get: operations["get_delayed_orders"];
+        put?: never;
+        /**
+         * Create a Delayed Order
+         * @description Limit: 30 per minute for the account (carrier write).
+         *
+         *     Places an nbn Connect order and HOLDS it until `submitTimestamp` —
+         *     nothing is sent to the carrier until then. The order fields are those
+         *     of the Product Order for the location's access technology (NFAS,
+         *     NHAS, NCAS or NWAS): an NTD (`ntdId`) for fibre, HFC and fixed
+         *     wireless, a copper pair (`copperPairId`) for copper, and the options
+         *     that technology takes. Use the Product Qualification APIs to find
+         *     selectable SKUs first. A Delayed Order takes no transfer, so the
+         *     transfer fields are not read.
+         *
+         *     **An order a technician attends is placed now, not held.** An order
+         *     that needs an install appointment (a new NTD, or a copper pair a
+         *     technician attends) is scheduled by its appointment: reserve a slot
+         *     on the day you want (`POST /nbn/appointments/reserve`) and send its
+         *     `appointmentId`, checked as the Product Order checks it. The order is
+         *     then placed with nbn at once with that appointment, so the slot is
+         *     locked in, and `submitTimestamp` is not needed or read. The 201 answers
+         *     `status` `Submitted` with the carrier's `orderId` and the
+         *     `appointmentId`: the order is not held, and is not listed among your
+         *     Delayed Orders. How far ahead you can schedule it is how far ahead nbn
+         *     offers appointments. To change its day, move the appointment
+         *     (`PATCH /nbn/appointments/appointment/{appointmentId}/reschedule`);
+         *     the reschedule route here answers 409 `placed_with_appointment`. To
+         *     cancel it, `DELETE /nbn/orders/delayed/{delayedOrderRef}` answers 202:
+         *     nbn takes no withdraw call from us, so our team withdraws it with nbn
+         *     and lets you know. Without an `appointmentId`, such an order is
+         *     refused with a 422 whose violation is `appointment_required` on
+         *     `appointmentId`, and whose message says to reserve an appointment and
+         *     send it.
+         *
+         *     **A Fibre Uplift** is scheduled the same way: send `fibreUplift`
+         *     `true`, an uplift plan (a `bandwidthProductSku` ending `-UPL`) and the
+         *     `appointmentId` of a slot reserved with `alternativeTechnology`
+         *     `Fibre`, and no `ntdId`, `unidPortId` or `copperPairId`: nbn installs
+         *     a new NTD. It is placed as an NFAS order at once, where the location's
+         *     qualification says `upliftAvailable` and nbn's own uplift qualification,
+         *     read again then, still offers it; otherwise it is a 422. Any other plan
+         *     on an uplift, or an uplift plan on any other order, is a 422 too. A
+         *     12-month term applies.
+         *
+         *     The order records the location's own access technology, read from
+         *     its qualification when the order is held, as a Connect does; a
+         *     location with no technology that can be ordered is a 422, and a
+         *     qualification that cannot be read is a 502. The order is built and
+         *     checked for that technology as its Product Order is, when it is held:
+         *     HFC uses port 1, copper takes the pair and its options, and an order
+         *     the Product Order would refuse (an NTD or pair the location does not
+         *     have, an installation workforce or delivery details the location's
+         *     Service Class does not allow, a phone service on a pair that has
+         *     none) is refused with the same 422 and its `violations`. Whether a
+         *     UNI-D port is free, and whether the location still offers the
+         *     bandwidth and SLA, are checked when the order is sent, as they can
+         *     change before then.
+         *
+         *     The order takes the end user and the add-ons as `POST /data/orders`
+         *     does. Left out, `addons` attaches the plan's default add-ons; a list
+         *     attaches exactly that list; an empty list attaches none. Add-ons start
+         *     billing when the carrier accepts the order, once it is sent.
+         *
+         *     Delayed Orders can be rescheduled, submitted immediately, or
+         *     cancelled (at no cost) any time before submission.
+         *
+         *     A location that already has an open order on your account (draft,
+         *     delayed, submitted or in progress) is refused with a 409: a hold never
+         *     makes a second order for the same premises. The check runs again at the
+         *     submit time; a clash then holds the order for you (see `order.delayed`).
+         */
+        post: operations["post_delayed_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nbn/orders/delayed/add_note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Attach a Note to a Delayed Order
+         * @description Notes cannot be edited or removed once attached to an order.
+         */
+        post: operations["post_delayed_order_note"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nbn/orders/delayed/{delayedOrderRef}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Retrieve a Delayed Order
+         * @description >**Required Scope(s):** data:read
+         *
+         *     Returns a held Delayed Order — the fields it was scheduled with and its
+         *     submit time — by its Check Networks Delayed Order Reference.
+         */
+        get: operations["get_delayed_order"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a Delayed Order
+         * @description Cancels a Delayed Order before it submits. This is purely local —
+         *     nothing was ever sent to the carrier, so cancellation is free. A
+         *     409 is returned if the order has just been submitted by the
+         *     scheduler and can no longer be cancelled.
+         *
+         *     An order placed with its appointment when it was scheduled (see
+         *     `POST /nbn/orders/delayed`) is already with nbn, which takes no
+         *     withdraw call from us. Cancelling it answers 202: the cancellation is
+         *     asked for, and our team withdraws the order with nbn by hand and lets
+         *     you know when it is done. Asking again answers the same.
+         */
+        delete: operations["delete_delayed_order"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nbn/orders/delayed/{delayedOrderRef}/reschedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the Submission Time for a Delayed Order
+         * @description Changes when a Delayed Order will be submitted to nbn. The order
+         *     remains held (nothing is sent to the carrier) until the new time.
+         *
+         *     An order placed with its appointment when it was scheduled (see
+         *     `POST /nbn/orders/delayed`) has its appointment's day: this answers
+         *     409 `placed_with_appointment`. Move the appointment instead, with
+         *     `PATCH /nbn/appointments/appointment/{appointmentId}/reschedule`.
+         */
+        patch: operations["patch_delayed_order_reschedule"];
+        trace?: never;
+    };
+    "/nbn/orders/delayed/{delayedOrderRef}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Submit a Delayed Order now, ignoring the Submission Time
+         * @description Limit: 30 per minute for the account (carrier write).
+         *
+         *     Submits the Delayed Order to nbn immediately instead of waiting for
+         *     its scheduled time. Submission is final — the order cannot be
+         *     recalled once it has been sent to the carrier.
+         */
+        patch: operations["patch_delayed_order_submit"];
         trace?: never;
     };
     "/nbn/orders/disconnect_product": {
@@ -3674,9 +4043,6 @@ export interface paths {
          *     services — the outer VLANs (S-Tags) on your customer interconnects, where a
          *     Layer 2 service can be handed off to you. Use an `interconnectRef` from
          *     here as the `destination` when provisioning a Layer 2 order.
-         *
-         *     **Not offered at the moment.** Layer 2 handoff is unavailable, and every
-         *     request answers 422 with the reason.
          *
          *     A single-tag interconnect carries all your services on one outer VLAN
          *     across every POI and carrier; it is presented under the reserved POI code
@@ -4825,9 +5191,6 @@ export interface paths {
          *     Layer 2 service can be handed off to you. Use an `interconnectRef` from
          *     here as the `destination` when provisioning a Layer 2 order.
          *
-         *     **Not offered at the moment.** Layer 2 handoff is unavailable, and every
-         *     request answers 422 with the reason.
-         *
          *     A single-tag interconnect carries all your services on one outer VLAN
          *     across every POI and carrier; it is presented under the reserved POI code
          *     `0NAT` and appears here as well as under nbn™.
@@ -5149,10 +5512,18 @@ export interface paths {
          *         trunk's default caller ID first (`PATCH /trunks/{username}`), then
          *         release the number.
          *
+         *     **A Res Line always has a number.** Releasing a Res Line's last number
+         *     answers `409` with `code` `res_line_needs_number`, and `error.resLines`
+         *     names the line. Send the request again with a `resLineResolutions` body
+         *     holding a choice for it: give it a new number, move another of your
+         *     numbers to it, suspend it or cancel it. The release and the choice are
+         *     made together when the release runs; a line given a choice has its
+         *     default caller ID moved off the number.
+         *
          *     The same checks run again when the release runs. If the number was
-         *     suspended, or made a trunk's default caller ID, after the `202`, the
-         *     release is dropped: `GET` no longer shows it as `releasing`, and no
-         *     `number.released` webhook is sent.
+         *     suspended, or made a trunk's default caller ID, after the `202`, or the
+         *     choice can no longer be made, the release is dropped: `GET` no longer
+         *     shows it as `releasing`, and no `number.released` webhook is sent.
          */
         delete: operations["cancel_number"];
         options?: never;
@@ -5199,6 +5570,11 @@ export interface paths {
          *         generated: it is returned once, as `smsDelivery.secret` in this answer.
          *         A blank `secret` keeps the stored one; switching to `email` or off
          *         removes it. `secret` is write-only and never returned on a read.
+         *
+         *     **A Res Line always has a number.** A route that takes away the last number ringing a Res Line answers `409`
+         *     `res_line_needs_number` and changes nothing; `error.resLines` names each line. Send the request again with
+         *     `resLineResolutions`, a choice for each line: give it a new number, move another of your numbers to it, suspend
+         *     it or cancel it. The route and the choices are made together.
          */
         patch: operations["update_number"];
         trace?: never;
@@ -5641,7 +6017,9 @@ export interface paths {
          *     request answers `422` with the code `charge_acknowledgement_required` and
          *     the charge in `error.charge`; send `acknowledgeEarlyTermination=true` to
          *     accept it and delete the trunk. The accepted charge is billed shortly
-         *     after, on your next invoice.
+         *     after, on your next invoice. If the charge can't be recorded just then,
+         *     the answer is `503` and nothing changes: the trunk is not deleted and
+         *     nothing is billed; try again shortly.
          */
         delete: operations["delete_trunk"];
         options?: never;
@@ -5816,8 +6194,11 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Blackholes
-         * @description >**Required Scope(s):** transit:read
+         * List Blackholes (Not Available Yet)
+         * @description **Not available yet.** IP transit is not offered by API yet: this
+         *     endpoint answers `404` and `transit:read` cannot be granted until it is.
+         *
+         *     >**Required Scope(s):** transit:read
          *
          *     Returns the blackholes in force on an IP transit service, oldest first,
          *     paged like every list. It includes any that Check Networks placed on the
@@ -5827,8 +6208,11 @@ export interface paths {
         get: operations["list_transit_blackholes"];
         put?: never;
         /**
-         * Blackhole an Address
-         * @description >**Required Scope(s):** transit:create
+         * Blackhole an Address (Not Available Yet)
+         * @description **Not available yet.** IP transit is not offered by API yet: this
+         *     endpoint answers `404` and `transit:create` cannot be granted until it is.
+         *
+         *     >**Required Scope(s):** transit:create
          *
          *     Drop all traffic to one of the service's addresses, to stop an attack on
          *     it reaching your service. The traffic is dropped at our border within a
@@ -5878,8 +6262,11 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Release a Blackhole
-         * @description >**Required Scope(s):** transit:delete
+         * Release a Blackhole (Not Available Yet)
+         * @description **Not available yet.** IP transit is not offered by API yet: this
+         *     endpoint answers `404` and `transit:delete` cannot be granted until it is.
+         *
+         *     >**Required Scope(s):** transit:delete
          *
          *     Release a blackhole now, before it expires. Traffic to the address
          *     resumes within a minute or two. A blackhole that has already been
@@ -6021,7 +6408,7 @@ export interface paths {
          *
          *     The `from` sender must be either a DID on your account that has SMS enabled (check via `GET /numbers` — the `smsEnabled` field), or another sender approved for your account (a number ported for SMS, or an alphanumeric Sender ID). Request approval for any other sender with `POST /sms/senders`. An unapproved sender is rejected with a `403` whose `code` is `sender_not_approved`.
          *
-         *     **`Idempotency-Key` is required** on this endpoint (`400` without one). At a flat rate-limit tier, a stuck client-side retry loop against an un-deduplicated send can bill and deliver the same message hundreds of times over; sending the header — the same mechanism documented in the Idempotency guide above — makes a retry with the same key return the original send's result instead of sending again.
+         *     **A send is always idempotent.** At a flat rate-limit tier, a stuck client-side retry loop against an un-deduplicated send can bill and deliver the same message hundreds of times over. Send an `Idempotency-Key`, the mechanism in the Idempotency guide above, and a retry with the same key returns the original send's result instead of sending again. An integration that can't send the header may leave it out: a key is then made from the request and the current minute, so the same message from the same sender to the same number within that minute is sent once.
          */
         post: operations["send_sms"];
         delete?: never;
@@ -7562,6 +7949,44 @@ export interface paths {
          *     changed (409).
          */
         post: operations["close_end_user_safety_record"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/end-users/{endUser}/safety-records/{recordId}/safe-contacts/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The end user's number. An end user of another account answers 404, as an unknown number does.
+                 * @example 820412
+                 */
+                endUser: components["parameters"]["EndUserPath"];
+                /** @description The safety record's `id`. */
+                recordId: components["parameters"]["SafetyRecordPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal a Safety Record's Safe Contacts
+         * @description >**Required Scope(s):** safety:read
+         *
+         *     **Legal obligations attach to this endpoint.** Read the End users safety
+         *     help page before you use it.
+         *
+         *     Returns the safe number, safe email and safe postal address that every
+         *     read of the safety record masks. Every call is audited as a reveal of
+         *     the end user's contacts, naming this key, the record and the contacts
+         *     shown, never their values, whether or not any is recorded. A closed
+         *     record's safe contacts are revealed too: it is kept until its retention
+         *     date. Ask for them only when you need them for the call in front of you.
+         */
+        post: operations["reveal_end_user_safety_record_safe_contacts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13118,6 +13543,9 @@ export interface paths {
          *     `409 - sq_batch_allowance_exceeded`, the portal's words in `reason`, and
          *     the rows left today in `remainingRows`; nothing in it is qualified or
          *     counted. Creating orders from a batch is not offered.
+         *
+         *     If the batch can't be started just then, the answer is `503` and
+         *     nothing is kept or counted: send the same request again shortly.
          */
         post: operations["create_data_sq_batch"];
         delete?: never;
@@ -13460,6 +13888,13 @@ export interface paths {
          *     and numbers on the bundle's own trunk always stay after it and wait for
          *     it: a change that breaks either is a `422` and changes nothing. A bundle
          *     that has been submitted is a `409`.
+         *
+         *     `acceptNewPrice: true` accepts the price a draft data order costs today
+         *     when its `checkoutBlockedReason` is `price_changed`, as the portal's
+         *     Accept New Price: the draft then checks out at that price, its `price`
+         *     on the item. It works on a draft still in a submitted bundle too, but
+         *     not on one already checked out (a `409`). A draft whose price has not
+         *     risen is left as it is. Send it on its own, or with a move.
          */
         patch: operations["update_bundle_item"];
         trace?: never;
@@ -13487,11 +13922,137 @@ export interface paths {
          *     items above them complete. Read the bundle to follow each item. Sent
          *     again, it sends anything added or made ready since.
          *
+         *     To check out only some of the draft data orders, list their ids in
+         *     `orders`, as the portal's ticked rows. Only those are checked out; every
+         *     other draft stays in the bundle as a draft, to check out later, change or
+         *     remove. Without `orders`, every draft that is ready is checked out.
+         *
+         *     Each draft the submit was for is answered in `orders`: `submitted`
+         *     (`scheduled` with `sendAt`), or `refused` with the
+         *     `checkoutBlockedReason` its item shows on the bundle read and the words
+         *     for it. One refusal does not stop the rest, and a refused draft stays a
+         *     draft in the bundle. A draft whose price has gone up since it was added
+         *     is refused with `price_changed` and its `price` today: accept it with
+         *     `acceptNewPrice` on `PATCH /bundles/{id}/items/{itemId}`, and submit
+         *     again. An id in `orders` that is not a data order in this bundle is a
+         *     `422` on that place in the list, and nothing is sent.
+         *
          *     A bundle with nothing ready to send, or one that has finished, is a
          *     `409`. Its data orders go to the carrier, so the `Idempotency-Key` is
          *     required and the call counts against the write limit.
+         *
+         *     On a prepaid account, the chosen ready data orders' up-front cost together
+         *     (each one's setup and first charge, ex GST) must fit your balance less
+         *     what orders already sent hold. If it does not, the call is a `422` and
+         *     nothing is sent: the `reason` names the total, the shortfall and what is
+         *     held.
+         *
+         *     To send the bundle later instead, give `sendAt`: at least 15 minutes
+         *     and at most 30 days away. The whole bundle waits for that time: each
+         *     draft is held for it, and its number orders and trunk wait with them,
+         *     so nothing goes to a carrier and nothing is provisioned until then.
+         *     `released` is empty (but for the drafts placed now, below), the waiting items are in `waiting`, and the
+         *     bundle's `sendAt` is the time. The prepay check is made once, now, for
+         *     the whole checkout. At the time the drafts go, each checked again as a
+         *     delayed order is, then the numbers and trunk as an immediate submit
+         *     would have released them; one that fails is held for a person with the
+         *     reason, and the rest still go. Change the time for all of them with
+         *     `PATCH /bundles/{id}/send-time`, or cancel it with
+         *     `DELETE /bundles/{id}/send-time`, which returns the bundle to how it was
+         *     before the submit. A time outside the window is a `422` on `sendAt`.
+         *
+         *     An nbn draft a technician attends (a new NTD, a Fibre Uplift, or no NTD
+         *     chosen) is not held for `sendAt`: its day is its install appointment, so
+         *     it is placed with nbn now with the appointment booked on it, which locks
+         *     the slot in, as `POST /nbn/orders/delayed` places one. It is answered
+         *     `placed` in `orders` and listed in `released`; the rest are held. If such
+         *     a draft has no appointment booked, the call is a `422` naming the drafts
+         *     that need one, and nothing is held or placed: book the appointments and
+         *     submit again. The bundle's send time changes and cancels only the drafts
+         *     it holds. A placed order is with nbn: move its appointment to change its
+         *     day, and cancelling it asks our team, who withdraw it with nbn by hand.
          */
         post: operations["submit_bundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/bundles/{id}/send-time": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bundle's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel a bundle's send time
+         * @description >**Required Scope(s):** data:delete
+         *
+         *     The bundle goes back to how it was before its submit: every order it
+         *     holds for later goes back to being a draft in the bundle, and its
+         *     number orders and trunk stay drafts. Nothing has been sent, so there is
+         *     no charge. The drafts stay in the bundle until you submit them again or
+         *     remove them. An order already sent is left as it is.
+         *
+         *     A bundle holding nothing for a later time is a `409`.
+         */
+        delete: operations["delete_bundle_send_time"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a bundle's send time
+         * @description >**Required Scope(s):** data:update
+         *
+         *     Move everything a bundle's submit holds for later (`sendAt` on
+         *     `POST /bundles/{id}/submit`), its orders, number orders and trunk, to a
+         *     new time, together: at least 15 minutes and at most 30 days away.
+         *     Nothing goes to a carrier and nothing is provisioned. An order already
+         *     sent is left as it is.
+         *
+         *     A bundle holding nothing for a later time is a `409`, and a time
+         *     outside the window a `422` on `sendAt`.
+         */
+        patch: operations["update_bundle_send_time"];
+        trace?: never;
+    };
+    "/bundles/{id}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bundle's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a bundle's drafts
+         * @description >**Required Scope(s):** data:update
+         *
+         *     A draft data order that has not been checked out is removed on its
+         *     `draftRemoval.removesAt`, 30 days after it was made. Keep gives every
+         *     draft in the bundle that can still be kept another 30 days, but never
+         *     more than 90 days from when it was made. Each draft's
+         *     `draftRemoval.keepLimit` is the latest Keep can take it to, and
+         *     `canKeep` says whether Keep would move it. Nothing goes to the carrier.
+         *
+         *     A delayed order, an order the carrier already has, and a draft that has
+         *     been checked out are never removed, so they show no `draftRemoval`.
+         *
+         *     A bundle none of whose drafts can be kept any longer, or one that has
+         *     finished, is a `409`.
+         */
+        post: operations["keep_bundle_drafts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -15523,6 +16084,26 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    bookedChangeRescheduled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Booked Change Rescheduled
+         * @description Sent when Check Networks moves a data disconnect booked for a later day to another day, at your request or after its day came and it was held for us to check. It is the same booking, with the same `id`; nothing was cancelled. `data` is the entry `GET /account/booked-changes` now lists, with its new `effectiveOn`, plus `previousEffectiveOn`.
+         */
+        post: operations["webhook_booked_change_rescheduled"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     exportReady: {
         parameters: {
             query?: never;
@@ -16002,7 +16583,7 @@ export interface webhooks {
          *
          *     Orders move through more internal steps than the API publishes, and this event follows the published status — several internal steps share the status `InProgress`, and moving between them does not emit. You get one event per status change you can actually see.
          *
-         *     Draft orders do not emit: they are not visible on `/data/orders` and have no order id to correlate against, so the first event for an order is the one where it becomes `InProgress`. The exception is an order waiting for your appointment or port (`order.appointmentRequired`, `order.ntdFull`): it is public under its PND, so if it is cancelled after 7 days unanswered, this event names that PND, with the reason. A held order (`order.delayed`) is public under its PND too: cancelling it sends this event naming the PND, `to: Failed`, with the reason.
+         *     Draft orders do not emit: they are not visible on `/data/orders` and have no order id to correlate against, so the first event for an order is the one where it becomes `InProgress`. The exception is an order waiting for your appointment or port (`order.appointmentRequired`, `order.ntdFull`): it is public under its PND, so if it is cancelled after 7 days unanswered, this event names that PND, with the reason. An order held for later (`order.delayed`) is public under its PND too: cancelling it sends this event naming the PND, `to: Failed`, with the reason.
          *
          *     Number ports (`orderType: numberPort`) are the exception to one event per status: a port sends this event on **every** step it takes, and again when its cutover moves, as our emails tell you. `step` is the port's real state (as `GET /ports/{reference}` reads it), `waitingOn` who it waits on, `scheduledFor` the booked cutover and `statusReason` why it stopped. A step that waits on you also sends `port.actionRequired`.
          */
@@ -16024,7 +16605,7 @@ export interface webhooks {
         put?: never;
         /**
          * Order Delayed
-         * @description Sent for an order held for a later submit time: when the hold starts, when its time changes, and when we hold it for you at its time because it could not be sent (for credit, because it was not ready, or because another order is open at the location). Nothing has been sent to the carrier. Subscribable while delayed orders are offered on your account.
+         * @description Sent for an order a person holds for a later submit time: when the hold starts, when its time changes, and when we hold it for you at its time because it could not be sent (for credit, because it was not ready, or because another order is open at the location). Nothing has been sent to the carrier. An order we are still trying to send to the carrier does not send it.
          */
         post: operations["webhook_order_delayed"];
         delete?: never;
@@ -16243,6 +16824,26 @@ export interface webhooks {
          * @description Sent once when a service health report on one of your data services is complete and stored, so after asking for one (`POST /nbn/service_health/service/{serviceRef}` or `POST /opticomm/serviceHealth`) you need not poll. Read it by `data.reportId` on `data.network`'s health endpoints. A report the carrier sends without being asked sends it too.
          */
         post: operations["webhook_service_health_report_ready"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    ontUpgradeCompleted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * ONT Upgrade Finished
+         * @description Sent once when an ONT upgrade on one of your Opticomm data services ends: `data.succeeded` says whether the ONT was upgraded, and `data.speedChangeSubmitted` whether the change to the speed asked for (`data.targetSku`) was submitted after it. A submitted change then follows as any speed change does. The same outcome is emailed to your users who have the ONT upgrade notice on.
+         */
+        post: operations["webhook_ont_upgrade_completed"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16505,8 +17106,8 @@ export interface webhooks {
         get?: never;
         put?: never;
         /**
-         * Blackhole Placed
-         * @description Sent when an address on one of your IP transit services is blackholed, by you or by Check Networks (`data.placedBy`). Traffic to the address is dropped at our border from then on.
+         * Blackhole Placed (Not Available Yet)
+         * @description **Not available yet:** IP transit is not offered by API yet, so this event cannot be subscribed to and is not sent until it is. Sent when an address on one of your IP transit services is blackholed, by you or by Check Networks (`data.placedBy`). Traffic to the address is dropped at our border from then on.
          */
         post: operations["webhook_transit_blackhole_placed"];
         delete?: never;
@@ -16525,8 +17126,8 @@ export interface webhooks {
         get?: never;
         put?: never;
         /**
-         * Blackhole Released
-         * @description Sent when a blackhole is released before its expiry, by you or by Check Networks. Traffic to the address resumes.
+         * Blackhole Released (Not Available Yet)
+         * @description **Not available yet:** IP transit is not offered by API yet, so this event cannot be subscribed to and is not sent until it is. Sent when a blackhole is released before its expiry, by you or by Check Networks. Traffic to the address resumes.
          */
         post: operations["webhook_transit_blackhole_released"];
         delete?: never;
@@ -16545,8 +17146,8 @@ export interface webhooks {
         get?: never;
         put?: never;
         /**
-         * Blackhole Expired
-         * @description Sent when a blackhole reaches its expiry and lifts by itself, within 15 minutes of `data.expiresAt`. Traffic to the address resumes; place it again if the attack is still running.
+         * Blackhole Expired (Not Available Yet)
+         * @description **Not available yet:** IP transit is not offered by API yet, so this event cannot be subscribed to and is not sent until it is. Sent when a blackhole reaches its expiry and lifts by itself, within 15 minutes of `data.expiresAt`. Traffic to the address resumes; place it again if the attack is still running.
          */
         post: operations["webhook_transit_blackhole_expired"];
         delete?: never;
@@ -16926,11 +17527,11 @@ export interface components {
                  */
                 status: number;
                 /**
-                 * @description A stable code to branch on; `reason` is free text and may change. Each has an entry at `docUrl` saying what to do. A refusal says why: `key_revoked`, `key_expired`, `secret_rotated`, `scopes_changed` and `missing_scope` need a new key, token or scope; `ip_not_allowed` needs the caller's address on the key's allowlist; `account_suspended` and `account_inactive` need a person on your side; `owner_protected` is a change to an Owner (name, email, role, two-factor or removal), which a key, acting as an Admin, may never make; `app_disabled` and `app_access_revoked` (an OAuth app's token) mean the app must be connected again; `idempotency_in_progress` (with `Retry-After`) means retry later, and `idempotency_key_reused` means send the new request under a new key. The `carrier_` codes and the five before them are the canonical carrier errors, the same whichever carrier refused: `address_not_serviceable`, `duplicate_order`, `insufficient_capacity`, `auth_validation_failed`, `customer_authority_required` and `charge_acknowledgement_required` are a carrier refusing the request on its merits; `carrier_bad_request` is a carrier refusing it for any other reason (its own code is in `carrierCode`); `carrier_unauthenticated`, `carrier_rate_limited` and `carrier_unavailable` are our link to the carrier failing, so retry later; `carrier_unknown` is a carrier failure we could not classify. `caller_id_authorisation_required` is a trunk's caller ID that your account neither holds nor has had approved: ask for it with `POST /caller-id-authorisations`. `hold_expired` is a number order naming a hold that has run out: hold the number again. `no_end_user_portal_access` is a sign-in link asked for an end user who cannot use the end-user portal. `sender_not_approved` is a `POST /sms` from a sender your account has no approval for: request one with `POST /sms/senders`. `emergency_call` is a hang-up refused because the call is to 000, 112 or 106. `sq_batch_allowance_exceeded` is a qualification batch over your account's allowance: `remainingRows` says how many rows you may still send today. `no_live_session` is a session reset with nothing connected to drop, and `session_not_resettable` one on a network where a reset is not possible. New codes may be added: treat an unknown code by its `status`.
+                 * @description A stable code to branch on; `reason` is free text and may change. Each has an entry at `docUrl` saying what to do. A refusal says why: `key_revoked`, `key_expired`, `secret_rotated`, `scopes_changed` and `missing_scope` need a new key, token or scope; `ip_not_allowed` needs the caller's address on the key's allowlist; `account_suspended` and `account_inactive` need a person on your side; `owner_protected` is a change to an Owner (name, email, role, two-factor or removal), which a key, acting as an Admin, may never make; `app_disabled` and `app_access_revoked` (an OAuth app's token) mean the app must be connected again; `idempotency_in_progress` (with `Retry-After`) means retry later, and `idempotency_key_reused` means send the new request under a new key. The `carrier_` codes and the five before them are the canonical carrier errors, the same whichever carrier refused: `address_not_serviceable`, `duplicate_order`, `insufficient_capacity`, `auth_validation_failed`, `customer_authority_required` and `charge_acknowledgement_required` are a carrier refusing the request on its merits; `carrier_bad_request` is a carrier refusing it for any other reason (its own code is in `carrierCode`); `carrier_unauthenticated`, `carrier_rate_limited` and `carrier_unavailable` are our link to the carrier failing, so retry later; `carrier_unknown` is a carrier failure we could not classify. `caller_id_authorisation_required` is a trunk's caller ID that your account neither holds nor has had approved: ask for it with `POST /caller-id-authorisations`. `hold_expired` is a number order naming a hold that has run out: hold the number again. `no_end_user_portal_access` is a sign-in link asked for an end user who cannot use the end-user portal. `sender_not_approved` is a `POST /sms` from a sender your account has no approval for: request one with `POST /sms/senders`. `emergency_call` is a hang-up refused because the call is to 000, 112 or 106. `sq_batch_allowance_exceeded` is a qualification batch over your account's allowance: `remainingRows` says how many rows you may still send today. `no_live_session` is a session reset with nothing connected to drop, and `session_not_resettable` one on a network where a reset is not possible. `res_line_needs_number` is a change that would leave a Res Line with no number: `resLines` names each line, and the request is sent again with a `resLineResolutions` choice for each. `bundle_draft_limit` is a data order for a bundle that already holds as many draft orders as one may: send or remove some of its drafts, or start another bundle. New codes may be added: treat an unknown code by its `status`.
                  * @example not_found
                  * @enum {string}
                  */
-                code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "method_not_allowed" | "conflict" | "validation_failed" | "rate_limited" | "server_error" | "not_implemented" | "service_unavailable" | "caller_id_authorisation_required" | "hold_expired" | "no_end_user_portal_access" | "sender_not_approved" | "ticket_not_open" | "complaint_outcome_required" | "fault_ticket_limit" | "key_revoked" | "key_expired" | "secret_rotated" | "scopes_changed" | "missing_scope" | "ip_not_allowed" | "account_suspended" | "account_inactive" | "owner_protected" | "app_disabled" | "app_access_revoked" | "idempotency_in_progress" | "idempotency_key_reused" | "address_not_serviceable" | "duplicate_order" | "insufficient_capacity" | "auth_validation_failed" | "customer_authority_required" | "charge_acknowledgement_required" | "carrier_bad_request" | "carrier_unauthenticated" | "carrier_rate_limited" | "carrier_unavailable" | "carrier_unknown" | "emergency_call" | "sq_batch_allowance_exceeded" | "no_live_session" | "session_not_resettable";
+                code: "bad_request" | "unauthenticated" | "forbidden" | "not_found" | "method_not_allowed" | "conflict" | "validation_failed" | "rate_limited" | "server_error" | "not_implemented" | "service_unavailable" | "caller_id_authorisation_required" | "hold_expired" | "no_end_user_portal_access" | "sender_not_approved" | "ticket_not_open" | "complaint_outcome_required" | "fault_ticket_limit" | "key_revoked" | "key_expired" | "secret_rotated" | "scopes_changed" | "missing_scope" | "ip_not_allowed" | "account_suspended" | "account_inactive" | "owner_protected" | "app_disabled" | "app_access_revoked" | "idempotency_in_progress" | "idempotency_key_reused" | "address_not_serviceable" | "duplicate_order" | "insufficient_capacity" | "auth_validation_failed" | "customer_authority_required" | "charge_acknowledgement_required" | "carrier_bad_request" | "carrier_unauthenticated" | "carrier_rate_limited" | "carrier_unavailable" | "carrier_unknown" | "emergency_call" | "sq_batch_allowance_exceeded" | "no_live_session" | "session_not_resettable" | "res_line_needs_number" | "bundle_draft_limit";
                 /**
                  * @description Client-friendly reason for the error.
                  * @example Resource not found.
@@ -17011,6 +17612,17 @@ export interface components {
                     /** @example 25 */
                     requested: number;
                 };
+                /** @description On a `res_line_needs_number` error, each Res Line the change would leave with no number, and the choices for it. Send the request again with `resLineResolutions` holding one choice per line. Absent on every other error. */
+                resLines?: {
+                    /**
+                     * @description The line's SIP username, as `/residential-lines/{username}` names it.
+                     * @example res-4821
+                     */
+                    username: string;
+                    /** @example Smith Home Phone */
+                    name: string;
+                    choices: ("allocate_number" | "move_number" | "suspend" | "cancel")[];
+                }[];
                 /**
                  * @description On a `409` from `POST /webhooks`, the endpoint already registered at that URL. Absent on every other error.
                  * @example 12
@@ -17648,8 +18260,8 @@ export interface components {
         Layer2Destination: {
             /** @description The customer interconnect this destination belongs to. */
             interconnectRef?: string;
-            /** @description The outer VLAN (S-Tag) at the handoff. */
-            outerVlan?: number;
+            /** @description The POI's tag on the interconnect port, for a per-POI destination. Null for a `0NAT` destination: on a single-tag interconnect each service has its own tag on the port, given when the service is built. */
+            outerVlan?: number | null;
             /** @description The Point of Interconnect code. `0NAT` is a reserved code for a single-tag interconnect — one outer VLAN carries all your services across every POI and carrier, rather than a separate tag per POI — and therefore serves both NBN and Opticomm. */
             poiCode?: string;
             /** @description The Point of Interconnect name (null for a `0NAT` destination). */
@@ -17658,13 +18270,20 @@ export interface components {
             carriers?: ("nbn" | "opticomm")[];
             /** @description Whether this is the default destination on its interconnect. */
             isDefault?: boolean;
+            /**
+             * @description The interconnect port's own state, read from our switch every minute. `waiting_for_link` until the port is first up, then `up`, or `down` if it drops. Services can be ordered while it waits for link.
+             * @enum {string}
+             */
+            portState?: "waiting_for_link" | "up" | "down";
+            /** @description The system name your device on the port sends over LLDP, while the port is up. Null when the port is not up or no name is sent. */
+            lldpNeighbour?: string | null;
         };
         /**
-         * @description On a suspended data service, how soon the suspension takes effect: `within 15 minutes` for a service we cut, `within 1 business day` for an Opticomm L3 service, which the carrier suspends for us, and `cannot be suspended yet` for a service handed to you at layer 2 on your interconnect, which keeps passing traffic. Null while the service is not suspended.
+         * @description On a suspended data service, how soon the suspension takes effect: `within 15 minutes` for a service we cut, a service handed to you at layer 2 on your interconnect included, and `within 1 business day` for an Opticomm L3 service, which the carrier suspends for us. Null while the service is not suspended.
          * @example within 15 minutes
          * @enum {string|null}
          */
-        SuspensionTakesEffect: "within 15 minutes" | "within 1 business day" | "cannot be suspended yet" | null;
+        SuspensionTakesEffect: "within 15 minutes" | "within 1 business day" | null;
         /**
          * @description Your own reference for this object, such as your customer or job id, so you need not keep a map from our ids to yours. Up to 64 letters, digits, `_`, `.` or `-`. Unique on your account for each kind of object (two trunks cannot share one, but a trunk and a ticket can); matched exactly by the list's `externalRef` filter. Set it on create or with PATCH; send null to clear it. Null when none is set.
          * @example CUST-1042
@@ -17949,7 +18568,7 @@ export interface components {
              */
             potsInterconnect?: string;
             /**
-             * @description (Optional) Sent to the carrier as its priority assist flag. "true" is accepted only for an `endUser` on our Priority Assistance register; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted. A `newEndUser` is never on the register.
+             * @description (Optional) Sent to the carrier as its priority assist flag. "true" is accepted only for an `endUser` on our Priority Assistance register, or with no `endUser` for your own account or your own end user (made when you register yourself), never another end user's; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted. A `newEndUser` is never on the register.
              * @default false
              */
             priorityAssist: boolean;
@@ -17965,7 +18584,7 @@ export interface components {
             occupancyDocumentId?: string;
             /**
              * Format: uuid
-             * @description (Optional) An open bundle to add the order to, as a draft that is placed when the bundle is submitted. A bundle that has been submitted, or is not yours, is a 422.
+             * @description (Optional) An open bundle to add the order to, as a draft that is placed when the bundle is submitted. A bundle that has been submitted, or is not yours, is a 422. A bundle that already holds 200 draft orders, the most one may, is a 422 with code `bundle_draft_limit`, and no draft is made.
              */
             bundleId?: string;
             /** @description (Optional) A new end user to make and order for in this one call, instead of `endUser`; never both. It takes the same fields and rules as creating an end user. Both parts are checked before anything is made; if the order is refused, the end user is not kept and the answer is the order's 422. The end user's welcome email goes only once the order is accepted. A retry with the same Idempotency-Key returns the same end user and order. The response's `endUser` is the new end user's number. */
@@ -18007,12 +18626,23 @@ export interface components {
              *     - `existing`: on a port or pair already there (`resourceId`, or the one we choose).
              *     - `new`: a new NTD, OTD or copper pair, where the Service Qualification offers a new install.
              *     - `additional`: another NTD, OTD or pair beside the ones in use, where it offers an additional install.
-             *     - `fibreUplift`: not yet available through the API; order it in the portal.
+             *     - `fibreUplift`: (NBN) a Fibre Uplift, where the Service Qualification says `upliftAvailable`: nbn replaces the premises' copper (FTTN, FTTB or FTTC) access with fibre, on a new NTD. A 12-month term applies.
              *
              *     A `new` or `additional` install takes no `resourceId` and needs a
              *     technician appointment, on NBN and Opticomm alike: without an
              *     `appointmentId` the order waits for one (`order.appointmentRequired`).
              *     It is a 422 where the location does not offer it.
+             *
+             *     A `fibreUplift` takes no `resourceId`, `transferType` or `serviceRef`,
+             *     and is ordered on an uplift plan: a `bandwidthProductSku` ending
+             *     `-UPL`. Any other plan is a 422, and an uplift plan on any other order
+             *     is too. nbn's own uplift qualification (GET
+             *     /nbn/service_qualification/fibre_uplift) is read again before the
+             *     order is drafted, and a location it no longer offers is a 422. A
+             *     technician installs the NTD: without an `appointmentId` the order
+             *     waits for one (`order.appointmentRequired`). Its timeslots (GET
+             *     /data/orders/{orderId}/timeslots) are the uplift's own; reserve one
+             *     with `alternativeTechnology` `Fibre` (POST /nbn/appointments/reserve).
              * @default existing
              * @enum {string}
              */
@@ -18215,6 +18845,29 @@ export interface components {
             /** @description Present only with `expand=service`: the service the order is for, in the shape of the service list (GET /data/services), or null before there is one. */
             service?: components["schemas"]["DataService"] | null;
         };
+        /** @description A draft data order's price today: the monthly charge and the one-off charges it will start, at your prices, each ex GST, GST and inc GST, as a data order's `price`. */
+        DraftOrderPrice: {
+            /** @example AUD */
+            currency: string;
+            /** @example 79.00 */
+            monthlyExGst: string;
+            /** @example 7.90 */
+            monthlyGst: string;
+            /** @example 86.90 */
+            monthlyIncGst: string;
+            /** @example 99.00 */
+            oneOffExGst: string;
+            /** @example 9.90 */
+            oneOffGst: string;
+            /** @example 108.90 */
+            oneOffIncGst: string;
+        };
+        /**
+         * @description Why a draft data order in a bundle cannot be checked out now, one of a closed set, the first that applies in this order: `refused_by_rules` (it is no longer a draft, the plan is no longer offered, your account cannot place orders, or another order is open at the location); `incomplete` (no plan, no NTD port, or no informed consent); `needs_appointment` (a technician is needed and no appointment is booked, or its reservation has lapsed); `qualification_expired` (the site was qualified too long ago: qualify it again and add a new draft); `price_changed` (the price today is above the price the draft was added at: accept it with `acceptNewPrice` on `PATCH /bundles/{id}/items/{itemId}`). A price that fell is not a block: the draft goes at the lower price.
+         * @example price_changed
+         * @enum {string}
+         */
+        CheckoutBlockedReason: "refused_by_rules" | "incomplete" | "needs_appointment" | "qualification_expired" | "price_changed";
         /** @description One item of a bundle: a data order, a number order or a voice trunk, in the bundle's order. */
         BundleItem: {
             /**
@@ -18239,7 +18892,7 @@ export interface components {
             /** @description Whether it starts only once every item above it has completed. Numbers on the bundle's own trunk always do. */
             waitsForPrevious: boolean;
             /**
-             * @description `draft` until it is released, `inProgress` once it has been sent, then `completed`, or `failed` when it ended without completing.
+             * @description `draft` until it is released, `inProgress` once it has been sent (also while we resend an order the carrier asked us to try again), then `completed`, or `failed` when it ended without completing.
              * @enum {string}
              */
             state: "draft" | "inProgress" | "completed" | "failed";
@@ -18247,6 +18900,165 @@ export interface components {
             waitingFor: string[];
             /** @description Why it ended without completing, or null. */
             outcomeReason: string | null;
+            /** @description A draft data order's price today. When `checkoutBlockedReason` is `price_changed`, this is the new price to accept. Null for any other item, for a draft with no plan or one your prices do not cover, and for a key without `billing:read`. */
+            price: components["schemas"]["DraftOrderPrice"] | null;
+            /** @description Whether this draft data order can be checked out now. Null for any item that is not a draft data order still to be sent. */
+            canCheckout: boolean | null;
+            /** @description Why it cannot be checked out now, and the reason a submit that names it refuses it with. Null when it can, and for any item that is not a draft data order still to be sent. */
+            checkoutBlockedReason: components["schemas"]["CheckoutBlockedReason"] | null;
+            /**
+             * @description What to do about `checkoutBlockedReason`, in words for this draft.
+             * @example The price has gone up since this draft was added. Accept the new price to check it out.
+             */
+            checkoutBlockedMessage: string | null;
+            /** @description When this draft is removed if it is not checked out. Null for anything that is never removed: a delayed order, an order the carrier already has, a draft that has been checked out, a number order or a trunk. */
+            draftRemoval: {
+                /** Format: date-time */
+                removesAt: string;
+                /**
+                 * Format: date-time
+                 * @description The latest Keep (`POST /bundles/{id}/keep`) can take it to, 90 days from when it was made.
+                 */
+                keepLimit: string;
+                /** @description Whether Keep would move `removesAt` later. */
+                canKeep: boolean;
+            } | null;
+        };
+        DelayedOrderItem: {
+            /** @description The Check Networks Delayed Order Reference # */
+            id?: string;
+            /**
+             * @description The network the order will be placed on when it submits.
+             * @example opticomm
+             */
+            carrier?: string;
+            /**
+             * @description The status of the Delayed Order
+             * @example Delayed
+             * @enum {string}
+             */
+            status?: "Delayed";
+            /**
+             * Format: date-time
+             * @description When this Delayed Order submits; null while it is held for you: it was not sent at its time and needs you (see `heldForAction` on `order.delayed`). Submit it now, give it a new time, or cancel it.
+             */
+            submitDateTime?: string | null;
+        };
+        /**
+         * @description (Optional) The end user the service is for, by its public number. The service, its charges and its usage are then theirs, as an order placed in the portal for them. One of your end users that is not archived; any other number is a 422 and no order is placed.
+         * @example 100042
+         */
+        endUser: string | null;
+        /** @description (Optional) The add-on products to sell with the service, each with a quantity. Only the add-ons the portal offers for the chosen plan may be sent; any other is a 422. Left out, the order carries the plan's default add-ons, as the portal ticks them; an empty list carries none. Each starts billing when the carrier accepts the order. */
+        addons: {
+            /**
+             * Format: uuid
+             * @description The add-on product's public id, as an order's `addons` show it (GET /data/orders/{orderId}).
+             * @example 6f1c2a9e-4b7d-4e2a-9c1f-2d8b5e7a3c10
+             */
+            productId: string;
+            /** @default 1 */
+            quantity: number;
+        }[] | null;
+        DataDelayedOrderCreate: {
+            /**
+             * @description The Opticomm Property ID (OPC #) for the premises the order is for. Use an "/opticomm/address/search" request to retrieve this for an address.
+             * @example OPC000000016441
+             */
+            opcId: string;
+            /**
+             * @description Product SKU of the Bandwidth Product being ordered.
+             *     Use the `productAvailability` list from an Opticomm Service Qualification request to find selectable options for the property (OPC #).
+             * @example Opt-WSL3-500-50
+             */
+            bandwidthProductSku: string;
+            /**
+             * @description Your Reference Number for this order. Max of 45 characters.
+             *     Only alphabetic characters ("a-Z"), numbers ("0-9"), underscores ("_"), hyphens ("-") and periods (".") are allowed.
+             * @example PO-2026-04821
+             */
+            orderReference: string;
+            /**
+             * @description (Optional) The NTD UNI-D port to deliver the service on. Use the Service Qualification response's `ntd.dataPorts` to find a Free port. When omitted, the first free port is selected.
+             * @example 1-UNI-D2
+             */
+            portId?: string;
+            /** @description (Conditional) A reserved installation appointment for the property. Required when the Service Qualification response indicates `appointmentRequired` (typically Service Class 2 premises). */
+            appointmentId?: string;
+            /**
+             * @description (Conditional) Set for a service-transfer (churn) order — taking over an active service at the property from another provider.
+             * @enum {string}
+             */
+            transferType?: "Service Transfer" | "Service Transfer Reversal";
+            /**
+             * Format: date-time
+             * @description (Conditional) The date Customer Authority was obtained from the end user. Mandatory for, and only relevant to, Service Transfer orders. Must be less than 45 days old.
+             */
+            customerAuthorityDate?: string;
+            /**
+             * Format: date
+             * @description (Optional) The earliest date the order should complete. When omitted, the order completes as soon as possible.
+             */
+            plannedCompletionDate?: string;
+            endUser?: components["schemas"]["endUser"];
+            /**
+             * @description (Optional) The end-user type for the service. Left out, it is taken from the end user's own type, as the portal does.
+             * @enum {string}
+             */
+            endUserType?: "Residential" | "Business";
+            addons?: components["schemas"]["addons"];
+            /** @description (Optional) Sent to the carrier as its priority assist flag. Defaults to false. "true" is accepted only for a customer on our Priority Assistance register (the `endUser`, or when none is named your own account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is held. */
+            priorityAssist?: boolean;
+        };
+        /** @description A held (Delayed) order in full — the create-time fields plus the scheduled submission time. The hold is Check Networks' own: nothing has been sent to any carrier, which is why the reference is a Check Networks pending reference rather than a carrier order id. */
+        DataDelayedOrder: {
+            /**
+             * @description The Check Networks Delayed Order Reference #
+             * @example PND000000000000
+             */
+            id?: string;
+            /**
+             * @description The network the order will be placed on when it submits.
+             * @example opticomm
+             */
+            carrier?: string;
+            /** @enum {string} */
+            orderType?: "Connect" | "Disconnect" | "Modify";
+            /**
+             * @description Always Delayed while the order is held.
+             * @enum {string}
+             */
+            state?: "Delayed";
+            /**
+             * @description Your reference supplied when the order was created.
+             * @example PO-2026-04821
+             */
+            orderReference?: string;
+            /**
+             * @description The same value as `orderReference`, the order's sales reference.
+             * @example PO-2026-04821
+             */
+            salesReference?: string | null;
+            /**
+             * @description The network's property reference the order is for — an Opticomm Property ID (OPC #) or an nbn Location ID (LOC #).
+             * @example OPC000000016441
+             */
+            propertyId?: string;
+            /**
+             * @description The Bandwidth Product SKU ordered.
+             * @example Opt-WSL3-500-50
+             */
+            bandwidthProductSku?: string | null;
+            /**
+             * Format: date-time
+             * @description When the order was created.
+             */
+            orderDate?: string;
+            /**
+             * Format: date-time
+             * @description When the order is scheduled to submit; null while it is held for you: it was not sent at its time and needs you. Submit it now, give it a new time, or cancel it.
+             */
+            submitDateTime?: string | null;
         };
         /** @description What an order waiting for you needs: an appointment, or a port to take over. Send `appointmentId` or `resourceId`. */
         DataOrderAnswer: {
@@ -19863,47 +20675,12 @@ export interface components {
             realizedResource?: components["schemas"]["OrderItem"][];
             realizedService?: components["schemas"]["OrderItem"][];
         };
-        OrderStateEvent: {
-            /** @description Unique NBN identifier for the Product Order */
-            id?: string;
-            /** @description Hyperlink to access the order */
-            href?: string;
-            /**
-             * @description Type of notification for the event
-             * @example OrderAcknowledged
-             * @enum {string}
-             */
-            notificationType?: "OrderAcknowledged" | "OrderAccepted" | "OrderRejected" | "OrderScheduled" | "LocationChanged" | "SiteSurveyComplete" | "RSPActionRequired" | "InformationRequiredReminder" | "RSPActionCompleted" | "OrderCancelled" | "ConstructionStarted" | "AppointmentScheduled" | "AppointmentRescheduled" | "OrderOnSchedule" | "OrderRescheduled" | "ConstructionCompleted" | "ServiceTestCompleted" | "OrderCompleted" | "ConstructionStarted";
-            /** @description Unique identifier specific to a reason */
-            objectType?: string;
-            /** @description RSP Reference ID */
-            externalID?: string;
-            /**
-             * @description State of the Event
-             * @example Acknowledged
-             * @enum {string}
-             */
-            state?: "Acknowledged" | "InProgress" | "Rejected" | "Cancelled" | "Complete";
-            /**
-             * @description Tracks the lifecycle sub status of the product order
-             * @example Held
-             * @enum {string}
-             */
-            subState?: "Held" | "Pending";
-        };
-        OrderHistory: {
-            /** @description Unique ID identifying this event. */
-            eventId?: string;
-            /** @description Timestamp of the response */
-            eventTime?: string;
-            /**
-             * @description Type of event. Matches the callback Event Type.
-             * @example OrderStateChangeNotification
-             * @enum {string}
-             */
-            eventType?: "OrderStateChangeNotification";
-            eventNote?: components["schemas"]["ReasonCode"];
-            event?: components["schemas"]["OrderStateEvent"];
+        DelayedOrders: {
+            /** @description When this query was received */
+            queryDateTime?: string;
+            /** @description Number of Delayed Orders in the results */
+            count?: number;
+            results?: components["schemas"]["DelayedOrderItem"][];
         };
         NfasProductOrderRequest: {
             /** @description The NBN Location ID for the premises the order is for. */
@@ -19947,10 +20724,12 @@ export interface components {
              * @description (Optional) Whether Priority Assistance is required.
              *     Defaults to "false" if value not set.
              *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-             *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+             *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
              * @default false
              */
             priorityAssist: boolean;
+            /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+            endUser?: string;
             /**
              * @description The Reference Number of the Network Termination Device (NTD) to place the order against.
              *     Specify "NEW" in this field to order a New NTD, but only if there are no free ports on any existing NTDs at the premises.
@@ -20029,6 +20808,557 @@ export interface components {
              *     The value should be between 1 and 4094.
              */
             uniVlanId?: number;
+        };
+        schema: {
+            /** @description The NBN Location ID for the premises the order is for. */
+            locId: string;
+            /**
+             * @description Product SKU of the Bandwidth Product being ordered.
+             *     This controls which Service Layer (Layer 2 or Layer 3) this Order can be Provisioned with.
+             *     Use the Product Qualification > Eligible Bandwidth Products API to find selectable options for the Location (LOC #)
+             */
+            bandwidthProductSku: string;
+            /**
+             * @description (Optional) Product SKU of the Service Restoration SLA.
+             *     If omitted, the Standard SLA ("NBN-SLA-TC4-STD") is applied.
+             *     Indicates how quick NBN responds should this service be affected by an issue, depending upon the SLA Region.
+             *     Response times are Business Hours unless a (24/7) SLA is selected.
+             *     Enhanced or Premium SLAs may incur an additional monthly cost.
+             *     Bundled SLA Product SKUs will only be accepted when provided with an eligible Bandwidth Product SKU.
+             *     Use the Product Qualification > Eligible Restoration SLA Products API to find selectable options for the Location (LOC #).
+             */
+            restorationSlaSku?: string;
+            /**
+             * @description Your Reference Number for this order. Max of 35 characters.
+             *     Only alphabetic characters ("a-Z"), numbers ("0-9"), underscores ("_"), hyphens ("-") and periods (".") are allowed.
+             *
+             *     EXAMPLES:
+             *      - "New.Foo_BAR-2020-09-20"
+             *      - "ExampleCompanyName"
+             *      - "JaneCitizen-123456"
+             *      - "Reseller.EndUser.123456"
+             */
+            orderReference: string;
+            /**
+             * @description NOT ACCEPTED: supplying this field returns 422. The platform assigns the End User; this API has no End User (Party) records.
+             *     The Reference (EUP #) of the End User to associate this Order to.
+             *
+             *     EXAMPLES:
+             *      - "EUP000000000000"
+             */
+            endUserRef?: string;
+            /**
+             * @description (Optional) Whether Priority Assistance is required.
+             *     Defaults to "false" if value not set.
+             *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
+             *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+             * @default false
+             */
+            priorityAssist: boolean;
+            /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+            endUser?: string;
+            /**
+             * @description The Reference Number of the Network Termination Device (NTD) to place the order against.
+             *     Specify "NEW" in this field to order against a new NTD.
+             */
+            ntdId: string;
+            /**
+             * @description (Conditional) NBN Appointment ID to attach to this order.
+             *     An Appointment with Demand Type "Standard Install" is required for premises with:
+             *      - Service Class 21
+             *      - Service Class 22
+             *      - Service Class 23
+             *      - Service Class 24 when ordering a new NTD
+             */
+            appointmentId?: string;
+            /**
+             * @description (Conditional) Service Transfer Type.
+             *     Only applicable to, and is mandatory for Service Transfers.
+             *      - "Service Transfer" - transfer an existing nbn service from another provider to you.
+             *      - "Service Transfer Reversal" - recover an existing service that was incorrectly transferred away from you.
+             *      - "Connect Outstanding" - connect a new service over a line that still has an existing active service not controlled by the End User.  This requires time to legally cancel the existing service.
+             * @enum {string}
+             */
+            transferType?: "Service Transfer" | "Service Transfer Reversal" | "Connect Outstanding";
+            /**
+             * Format: uuid
+             * @description (Optional, ours) On a Connect Outstanding, the `id` of a proof of occupancy uploaded with `POST /data/occupancy-documents`: evidence that the End User occupies the premises. It is kept with the order and used by that order only: a retry with the same `orderReference` may name it again. Another account's, or one another order used, is a 422.
+             */
+            occupancyDocumentId?: string;
+            /**
+             * @description (Conditional) Service ID (AVC #) for Service Transfer.
+             *     Only applicable to, and is mandatory for, Service Transfers.
+             *
+             *     IMPORTANT > Validate the AVC # against the CPI # or NTD + UNI Port using the SQ Single Site API first.
+             */
+            serviceRef?: string;
+            /**
+             * @description (Conditional) Date the Customer authorised this order, as `YYYY-MM-DD` (a date-time is read as its date). Must be within the last 45 calendar days only.
+             *     This is only applicable to Service Transfers and required if `transferType` is "Service Transfer" or "Connect Outstanding".
+             */
+            customerAuthorityDate?: string;
+            /** @description Verification that the End User has provided Informed Consent for this order to be placed. */
+            informedConsent: boolean;
+            /**
+             * @description (Conditional) Who installs the NTD.
+             *
+             *     Service Class 21 and 22: "NBN Co Install" — a technician
+             *     attends.
+             *
+             *     Service Class 23: "NBN Co Install" for a technician, or
+             *     "NBN Co Install End User" for a self-install, where nbn
+             *     delivers the NTD and the delivery fields below apply.
+             *
+             *     Service Class 24: must NOT be supplied unless the order also
+             *     requests a new NTD — there is nothing to install.
+             * @enum {string}
+             */
+            installationWorkforce?: "NBN Co Install" | "NBN Co Install End User";
+            /**
+             * @description (Conditional) The type of contact to receive the NTD delivery.
+             *     Required for Service Class 23 locations that are awaiting the delivery of the NTD.
+             */
+            deliveryContactType?: string;
+            /**
+             * @description (Conditional) The name of the contact person to receive the NTD delivery.
+             *     Required for Service Class 23 locations that are awaiting the delivery of the NTD.
+             */
+            deliveryContactName?: string;
+            /**
+             * @description (Conditional) The phone number of the contact person to receive the NTD delivery.
+             *     Required for Service Class 23 locations that are awaiting the delivery of the NTD.
+             */
+            deliveryContactPhone?: string;
+            /**
+             * Format: email
+             * @description (Optional) The email address of the contact person to receive the NTD delivery.
+             *     Specify for Service Class 23 locations that are awaiting the delivery of the NTD.
+             */
+            deliveryContactEmail?: string;
+            /**
+             * @description (Optional) Custom instructions for the delivery of the NTD.
+             *     Only specify for Service Class 23 locations that are awaiting the delivery of the NTD.
+             */
+            deliveryInstructions?: string;
+            /**
+             * @description (Optional) Is the delivery agent authorised to leave the NTD at the Delivery Address if the Delivery Contact is not present at the time?
+             *     Only specify for Service Class 23 locations that are awaiting the delivery of the NTD.
+             */
+            authorisedToLeave?: boolean;
+            /**
+             * @description (Conditional) Deliver the NTD to the premises being connected.
+             *
+             *     Set false to have it delivered somewhere else, in which case
+             *     the delivery address fields are required.
+             */
+            deliverToLocation?: boolean;
+            /**
+             * @description (Optional) First line of the delivery street address.
+             *     Specify for Service Class 23 locations that are awaiting the delivery of the NTD where `deliverToLocation` is "false".
+             */
+            deliveryAddressLine1?: string;
+            /**
+             * @description (Optional) Second line of the delivery street address.
+             *     Specify for Service Class 23 locations that are awaiting the delivery of the NTD where `deliverToLocation` is "false".
+             */
+            deliveryAddressLine2?: string;
+            /**
+             * @description (Optional) Town / Suburb / Locality name for the delivery address.
+             *     Specify for Service Class 23 locations that are awaiting the delivery of the NTD where `deliverToLocation` is "false".
+             */
+            deliveryLocalityName?: string;
+            /**
+             * @description (Optional) State / Territory code for the delivery address.
+             *     Specify for Service Class 23 locations that are awaiting the delivery of the NTD where `deliverToLocation` is "false".
+             */
+            deliveryStateTerritoryCode?: string;
+            /**
+             * @description (Optional) Postal Code for the delivery address.
+             *     Specify for Service Class 23 locations that are awaiting the delivery of the NTD where `deliverToLocation` is "false".
+             */
+            deliveryPostcode?: string;
+            /**
+             * @description (Optional) The VLAN Mode determines which Product Template will be used when ordering this connection.
+             *
+             *     IMPORTANT> Do not specify unless explicitly needed.
+             *
+             *     When this field is not specified, "Default-Mapped" will be the assumed value.
+             *     Intended mainly for transitioning existing "Tagged" PPPoE services without needing to change the client CPE configuration.
+             *
+             *     IMPORTANT> You cannot change this value with a Modify Order. Instead, the service must be cancelled and reordered, potentially bringing the service down for 24-48 hours.
+             * @enum {string}
+             */
+            vlanMode?: "Default-Mapped" | "Tagged";
+            /**
+             * @description (Conditional) Required if `vlanMode` is "Tagged"
+             *     The UNI VLAN ID # used to tag the service traffic.
+             *     The value should be between 1 and 4094.
+             */
+            uniVlanId?: number;
+        };
+        "schema-2": {
+            /** @description The NBN Location ID for the premises the order is for. */
+            locId: string;
+            /**
+             * @description Product SKU of the Bandwidth Product being ordered.
+             *     This controls which Service Layer (Layer 2 or Layer 3) this Order can be Provisioned with.
+             *     Use the Product Qualification > Eligible Bandwidth Products API to find selectable options for the Location (LOC #)
+             */
+            bandwidthProductSku: string;
+            /**
+             * @description (Optional) Product SKU of the Service Restoration SLA.
+             *     If omitted, the Standard SLA ("NBN-SLA-TC4-STD") is applied.
+             *     Indicates how quick NBN responds should this service be affected by an issue, depending upon the SLA Region.
+             *     Response times are Business Hours unless a (24/7) SLA is selected.
+             *     Enhanced or Premium SLAs may incur an additional monthly cost.
+             *     Bundled SLA Product SKUs will only be accepted when provided with an eligible Bandwidth Product SKU.
+             *     Use the Product Qualification > Eligible Restoration SLA Products API to find selectable options for the Location (LOC #).
+             */
+            restorationSlaSku?: string;
+            /**
+             * @description Your Reference Number for this order. Max of 35 characters.
+             *     Only alphabetic characters ("a-Z"), numbers ("0-9"), underscores ("_"), hyphens ("-") and periods (".") are allowed.
+             *
+             *     EXAMPLES:
+             *      - "New.Foo_BAR-2020-09-20"
+             *      - "ExampleCompanyName"
+             *      - "JaneCitizen-123456"
+             *      - "Reseller.EndUser.123456"
+             */
+            orderReference: string;
+            /**
+             * @description NOT ACCEPTED: supplying this field returns 422. The platform assigns the End User; this API has no End User (Party) records.
+             *     The Reference (EUP #) of the End User to associate this Order to.
+             *
+             *     EXAMPLES:
+             *      - "EUP000000000000"
+             */
+            endUserRef?: string;
+            /**
+             * @description (Optional) Whether Priority Assistance is required.
+             *     Defaults to "false" if value not set.
+             *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
+             *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+             * @default false
+             */
+            priorityAssist: boolean;
+            /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+            endUser?: string;
+            /**
+             * @description The copper pair (CPI #) this order runs over, or "NEW" to
+             *     order a new line.
+             *
+             *     Use the Service Qualification API to see the pairs at the
+             *     premises. "NEW" is not accepted where the premises already has
+             *     a spare pair — the existing one must be used.
+             */
+            copperPairId: string;
+            /**
+             * @description (Conditional) NBN Appointment ID to attach to this order.
+             *
+             *     Service Class 13 and 33: no appointment — unless you are
+             *     ordering a new line ("NEW") because every pair at the premises
+             *     is in use.
+             *
+             *     Service Class 12 Active without a central splitter: an
+             *     appointment with Demand Type "Non EU Jumper Only" — the work is
+             *     at the exchange, not the premises.
+             *
+             *     Every other case: an appointment with Demand Type
+             *     "Standard Install".
+             */
+            appointmentId?: string;
+            /** @description Verification that the End User has provided Informed Consent for this order to be placed. */
+            informedConsent: boolean;
+            /**
+             * @description (Conditional) Service Transfer Type.
+             *     Only applicable to, and is mandatory for Service Transfers.
+             *      - "Service Transfer" - transfer an existing nbn service from another provider to you.
+             *      - "Service Transfer Reversal" - recover an existing service that was incorrectly transferred away from you.
+             *      - "Connect Outstanding" - connect a new service over a line that still has an existing active service not controlled by the End User.  This requires time to legally cancel the existing service.
+             * @enum {string}
+             */
+            transferType?: "Service Transfer" | "Service Transfer Reversal" | "Connect Outstanding";
+            /**
+             * Format: uuid
+             * @description (Optional, ours) On a Connect Outstanding, the `id` of a proof of occupancy uploaded with `POST /data/occupancy-documents`: evidence that the End User occupies the premises. It is kept with the order and used by that order only: a retry with the same `orderReference` may name it again. Another account's, or one another order used, is a 422.
+             */
+            occupancyDocumentId?: string;
+            /**
+             * @description (Conditional) Service ID (AVC #) for Service Transfer.
+             *     Only applicable to, and is mandatory for, Service Transfers.
+             *
+             *     IMPORTANT > Validate the AVC # against the CPI # or NTD + UNI Port using the SQ Single Site API first.
+             */
+            serviceRef?: string;
+            /**
+             * @description (Conditional) Date the Customer authorised this order, as `YYYY-MM-DD` (a date-time is read as its date). Must be within the last 45 calendar days only.
+             *     This is only applicable to Service Transfers and required if `transferType` is "Service Transfer" or "Connect Outstanding".
+             */
+            customerAuthorityDate?: string;
+            /**
+             * @description (Conditional) The Full National Number (FNN) or Unconditioned
+             *     Local Loop (ULL) of the phone service being transitioned, also
+             *     called the Transition Service Identifier.
+             *
+             *     Required for a Service Class 12 Active line. Must NOT be
+             *     supplied for a Service Class 13 or 34 line, or for an Inactive
+             *     Service Class 12, 31, 32 or 33 line.
+             */
+            potsInterconnect?: string;
+            /**
+             * @description (Conditional) Who performs the installation.
+             *
+             *     "NBN Co Install End User" is only available at a Service Class
+             *     33 premises. Everywhere else an installation is required, it
+             *     is "NBN Co Install" — a technician attends.
+             * @enum {string}
+             */
+            installationWorkforce?: "NBN Co Install" | "NBN Co Install End User";
+            /**
+             * @description (Optional) Install a central splitter.
+             *
+             *     Only applicable to a Service Class 12 line, and rare even
+             *     there. Defaults to false.
+             * @default false
+             */
+            installOptionCentralSplitter: boolean;
+            /**
+             * @description (Optional) The VLAN Mode determines which Product Template will be used when ordering this connection.
+             *
+             *     IMPORTANT> Do not specify unless explicitly needed.
+             *
+             *     When this field is not specified, "Default-Mapped" will be the assumed value.
+             *     Intended mainly for transitioning existing "Tagged" PPPoE services without needing to change the client CPE configuration.
+             *
+             *     IMPORTANT> You cannot change this value with a Modify Order. Instead, the service must be cancelled and reordered, potentially bringing the service down for 24-48 hours.
+             * @enum {string}
+             */
+            vlanMode?: "Default-Mapped" | "Tagged";
+            /**
+             * @description (Conditional) Required if `vlanMode` is "Tagged"
+             *     The UNI VLAN ID # used to tag the service traffic.
+             *     The value should be between 1 and 4094.
+             */
+            uniVlanId?: number;
+        };
+        "schema-3": {
+            /** @description The NBN Location ID for the premises the order is for. */
+            locId: string;
+            /**
+             * @description Product SKU of the Bandwidth Product being ordered.
+             *     This controls which Service Layer (Layer 2 or Layer 3) this Order can be Provisioned with.
+             *     Use the Product Qualification > Eligible Bandwidth Products API to find selectable options for the Location (LOC #)
+             */
+            bandwidthProductSku: string;
+            /**
+             * @description (Optional) Product SKU of the Service Restoration SLA.
+             *     If omitted, the Standard SLA ("NBN-SLA-TC4-STD") is applied.
+             *     Indicates how quick NBN responds should this service be affected by an issue, depending upon the SLA Region.
+             *     Response times are Business Hours unless a (24/7) SLA is selected.
+             *     Enhanced or Premium SLAs may incur an additional monthly cost.
+             *     Bundled SLA Product SKUs will only be accepted when provided with an eligible Bandwidth Product SKU.
+             *     Use the Product Qualification > Eligible Restoration SLA Products API to find selectable options for the Location (LOC #).
+             */
+            restorationSlaSku?: string;
+            /**
+             * @description Your Reference Number for this order. Max of 35 characters.
+             *     Only alphabetic characters ("a-Z"), numbers ("0-9"), underscores ("_"), hyphens ("-") and periods (".") are allowed.
+             *
+             *     EXAMPLES:
+             *      - "New.Foo_BAR-2020-09-20"
+             *      - "ExampleCompanyName"
+             *      - "JaneCitizen-123456"
+             *      - "Reseller.EndUser.123456"
+             */
+            orderReference: string;
+            /**
+             * @description NOT ACCEPTED: supplying this field returns 422. The platform assigns the End User; this API has no End User (Party) records.
+             *     The Reference (EUP #) of the End User to associate this Order to.
+             *
+             *     EXAMPLES:
+             *      - "EUP000000000000"
+             */
+            endUserRef?: string;
+            /**
+             * @description (Optional) Whether Priority Assistance is required.
+             *     Defaults to "false" if value not set.
+             *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
+             *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+             * @default false
+             */
+            priorityAssist: boolean;
+            /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+            endUser?: string;
+            /**
+             * @description (Conditional) NBN Appointment ID to attach to this order.
+             *     An Appointment with Demand Type "Standard Install" is required
+             *     when `ntdId` is "NEW" — a technician attends to install the NTD
+             *     and antenna. Taking a port on an NTD that is already installed
+             *     requires no appointment.
+             */
+            appointmentId?: string;
+            /**
+             * @description The Reference Number of the Network Termination Device (NTD) to place the order against.
+             *     Specify "NEW" in this field to order against a new NTD.
+             */
+            ntdId: string;
+            /**
+             * @description (Conditional) The Port ID for the UNI-D Resource. Required for Service Transfers or where you want to specify an exact port.
+             *     NBN will assign the next available port where this field is not supplied or is `null`.
+             * @enum {string|null}
+             */
+            unidPortId?: "1" | "2" | "3" | "4" | null;
+            /**
+             * @description (Conditional) Service Transfer Type.
+             *     Only applicable to, and is mandatory for Service Transfers.
+             *      - "Service Transfer" - transfer an existing nbn service from another provider to you.
+             *      - "Service Transfer Reversal" - recover an existing service that was incorrectly transferred away from you.
+             *      - "Connect Outstanding" - connect a new service over a line that still has an existing active service not controlled by the End User.  This requires time to legally cancel the existing service.
+             * @enum {string}
+             */
+            transferType?: "Service Transfer" | "Service Transfer Reversal" | "Connect Outstanding";
+            /**
+             * Format: uuid
+             * @description (Optional, ours) On a Connect Outstanding, the `id` of a proof of occupancy uploaded with `POST /data/occupancy-documents`: evidence that the End User occupies the premises. It is kept with the order and used by that order only: a retry with the same `orderReference` may name it again. Another account's, or one another order used, is a 422.
+             */
+            occupancyDocumentId?: string;
+            /**
+             * @description (Conditional) Service ID (AVC #) for Service Transfer.
+             *     Only applicable to, and is mandatory for, Service Transfers.
+             *
+             *     IMPORTANT > Validate the AVC # against the CPI # or NTD + UNI Port using the SQ Single Site API first.
+             */
+            serviceRef?: string;
+            /**
+             * @description (Conditional) Date the Customer authorised this order, as `YYYY-MM-DD` (a date-time is read as its date). Must be within the last 45 calendar days only.
+             *     This is only applicable to Service Transfers and required if `transferType` is "Service Transfer" or "Connect Outstanding".
+             */
+            customerAuthorityDate?: string;
+            /** @description Verification that the End User has provided Informed Consent for this order to be placed. */
+            informedConsent: boolean;
+            /**
+             * @description (Optional) The overlap period for Service Transfers.
+             *     For use when transferring a service to a new UNI-D Port.  The number of hours after Order Completion during which the service will be active on both the old and new ports.  The End User infrastructure should be updated during this period.
+             *     Only applicable to Service Transfers.
+             * @enum {string}
+             */
+            overlapPeriod?: "0" | "4";
+            /**
+             * @description (Conditional) The UNI-D Port ID of the existing service. Specify the new Port ID via `unidPortId`.
+             *     Only applicable to Service Transfers and is mandatory if the `overlapPeriod` value is "4".
+             * @enum {string}
+             */
+            fromPortId?: "1" | "2" | "3" | "4";
+            /**
+             * @description (Conditional) Installation Workforce for the NTD and/or antenna
+             *     device. Only applicable where `ntdId` is "NEW" — an installed
+             *     NTD needs no installation.
+             *
+             *     Defaults to "NBN Co Install" when not supplied.
+             * @enum {string}
+             */
+            installationWorkforce?: "NBN Co Install" | "NBN Co Install End User" | "RSP Install" | "RSP Install End User";
+            /**
+             * @description (Optional) The VLAN Mode determines which Product Template will be used when ordering this connection.
+             *
+             *     IMPORTANT> Do not specify unless explicitly needed.
+             *
+             *     When this field is not specified, "Default-Mapped" will be the assumed value.
+             *     Intended mainly for transitioning existing "Tagged" PPPoE services without needing to change the client CPE configuration.
+             *
+             *     IMPORTANT> You cannot change this value with a Modify Order. Instead, the service must be cancelled and reordered, potentially bringing the service down for 24-48 hours.
+             * @enum {string}
+             */
+            vlanMode?: "Default-Mapped" | "Tagged";
+            /**
+             * @description (Conditional) Required if `vlanMode` is "Tagged"
+             *     The UNI VLAN ID # used to tag the service traffic.
+             *     The value should be between 1 and 4094.
+             */
+            uniVlanId?: number;
+        };
+        /** @description The NBN Location ID for the premises the order is for. */
+        locId: string;
+        /**
+         * @description Product SKU of the Bandwidth Product being ordered.
+         *     This controls which Service Layer (Layer 2 or Layer 3) this Order can be Provisioned with.
+         *     Use the Product Qualification > Eligible Bandwidth Products API to find selectable options for the Location (LOC #)
+         */
+        bandwidthProductSku: string;
+        /**
+         * @description Your Reference Number for this order. Max of 35 characters.
+         *     Only alphabetic characters ("a-Z"), numbers ("0-9"), underscores ("_"), hyphens ("-") and periods (".") are allowed.
+         *
+         *     EXAMPLES:
+         *      - "New.Foo_BAR-2020-09-20"
+         *      - "ExampleCompanyName"
+         *      - "JaneCitizen-123456"
+         *      - "Reseller.EndUser.123456"
+         */
+        orderReference: string;
+        /** @description Verification that the End User has provided Informed Consent for this order to be placed. */
+        informedConsent: boolean;
+        /**
+         * @description (Conditional) NBN Appointment ID to attach to this order.
+         *     An Appointment with Demand Type "Standard Install" is required
+         *     when `ntdId` is "NEW" — a technician attends to install the NTD.
+         *     Taking a port on an NTD that is already installed requires no
+         *     appointment.
+         */
+        appointmentId: string;
+        /**
+         * @description (Optional) What the carrier is told the premises is. Left out, it is taken from the end user's own type, as the portal does.
+         * @enum {string|null}
+         */
+        endUserType: "Residential" | "Business" | null;
+        Success: {
+            /** @description Was the request successful? */
+            success?: boolean;
+            /** @description Reference of the Related item. */
+            reference?: string;
+        };
+        OrderStateEvent: {
+            /** @description Unique NBN identifier for the Product Order */
+            id?: string;
+            /** @description Hyperlink to access the order */
+            href?: string;
+            /**
+             * @description Type of notification for the event
+             * @example OrderAcknowledged
+             * @enum {string}
+             */
+            notificationType?: "OrderAcknowledged" | "OrderAccepted" | "OrderRejected" | "OrderScheduled" | "LocationChanged" | "SiteSurveyComplete" | "RSPActionRequired" | "InformationRequiredReminder" | "RSPActionCompleted" | "OrderCancelled" | "ConstructionStarted" | "AppointmentScheduled" | "AppointmentRescheduled" | "OrderOnSchedule" | "OrderRescheduled" | "ConstructionCompleted" | "ServiceTestCompleted" | "OrderCompleted" | "ConstructionStarted";
+            /** @description Unique identifier specific to a reason */
+            objectType?: string;
+            /** @description RSP Reference ID */
+            externalID?: string;
+            /**
+             * @description State of the Event
+             * @example Acknowledged
+             * @enum {string}
+             */
+            state?: "Acknowledged" | "InProgress" | "Rejected" | "Cancelled" | "Complete";
+            /**
+             * @description Tracks the lifecycle sub status of the product order
+             * @example Held
+             * @enum {string}
+             */
+            subState?: "Held" | "Pending";
+        };
+        OrderHistory: {
+            /** @description Unique ID identifying this event. */
+            eventId?: string;
+            /** @description Timestamp of the response */
+            eventTime?: string;
+            /**
+             * @description Type of event. Matches the callback Event Type.
+             * @example OrderStateChangeNotification
+             * @enum {string}
+             */
+            eventType?: "OrderStateChangeNotification";
+            eventNote?: components["schemas"]["ReasonCode"];
+            event?: components["schemas"]["OrderStateEvent"];
         };
         OutageWindow: {
             /**
@@ -20522,7 +21852,7 @@ export interface components {
              * @example within 15 minutes
              * @enum {string}
              */
-            suspensionTakesEffect?: "within 15 minutes" | "within 1 business day" | "cannot be suspended yet";
+            suspensionTakesEffect?: "within 15 minutes" | "within 1 business day";
             /** @description The Reseller Customer Account # of the Product Instance */
             customerRef?: string;
             /**
@@ -20653,7 +21983,7 @@ export interface components {
              * @example within 15 minutes
              * @enum {string}
              */
-            suspensionTakesEffect?: "within 15 minutes" | "within 1 business day" | "cannot be suspended yet";
+            suspensionTakesEffect?: "within 15 minutes" | "within 1 business day";
             "@type"?: string;
             "@baseType"?: string;
         };
@@ -21897,7 +23227,7 @@ export interface components {
             /** @description The date customer authority was obtained (transfers). */
             customerAuthorityDate?: string;
             /**
-             * @description The carrier's priority assist flag. On a Connect, "Yes" is accepted only for a customer on our Priority Assistance register; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+             * @description The carrier's priority assist flag. On a Connect, "Yes" is accepted only for a customer on our Priority Assistance register (the end user the order's top-level `endUser` names, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
              * @enum {string}
              */
             priorityAssist?: "Yes" | "No";
@@ -22059,6 +23389,8 @@ export interface components {
              * @description The earliest completion date requested (optional).
              */
             plannedCompletionDate?: string;
+            /** @description (Optional, Connect only) Ours, not the carrier's: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `orderItem.product.priorityAssist` "Yes" it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+            endUser?: string;
             /** @description The property (required for a Connect): the Opticomm Property ID. */
             relatedPlace?: {
                 /** @example OPC000000016441 */
@@ -22227,7 +23559,7 @@ export interface components {
              * @example within 1 business day
              * @enum {string}
              */
-            suspensionTakesEffect?: "within 15 minutes" | "within 1 business day" | "cannot be suspended yet";
+            suspensionTakesEffect?: "within 15 minutes" | "within 1 business day";
             /**
              * @description Your reference for the service.
              * @example PO-2026-04821
@@ -22899,6 +24231,29 @@ export interface components {
             createdAt: string | null;
             /** Format: date-time */
             updatedAt: string | null;
+        };
+        /** @description What happens to a Res Line that a change would leave with no number. A request refused with `409` `res_line_needs_number` names each line in `error.resLines`; send it again with one of these for each line, and the change and the choice are made together. */
+        ResLineResolution: {
+            /**
+             * @description The line's SIP username, as `/residential-lines/{username}` names it.
+             * @example res-4821
+             */
+            residentialLine: string;
+            /**
+             * @description `allocate_number` orders a new number like the one leaving, at its emergency address unless `emergencyAddressId` names another; it is billed like any number. `move_number` puts `number`, another of your active numbers, on the line and routes it there. `suspend` stops the line making and taking calls until you resume it; it keeps billing. `cancel` cancels the line for good. A line in contract has an early termination charge, which is shown and accepted on the line's page in the portal, so `cancel` answers `422` for it: choose another here.
+             * @enum {string}
+             */
+            action: "allocate_number" | "move_number" | "suspend" | "cancel";
+            /**
+             * @description For `move_number`, the number to move to the line, E.164 digits.
+             * @example 61755512346
+             */
+            number?: string;
+            /**
+             * Format: uuid
+             * @description For `allocate_number`, the new number's emergency address. Defaults to the leaving number's.
+             */
+            emergencyAddressId?: string;
         };
         /** @description The address emergency services are given for a number, with the customer it is listed under. In Australia this is the number's IPND (Integrated Public Number Database) listing, and every Australian number needs one linked before it can be routed. Link a number to an address with `emergencyAddressId` on `PATCH /numbers/{number}`. Fields are the IPND's own, with its lengths. */
         EmergencyAddress: {
@@ -24001,12 +25356,16 @@ export interface components {
          *     rejected them, which left a generated client unable to subscribe to
          *     events the same spec said existed.)
          *
+         *     The three `transit.blackhole.*` types are not available yet: IP transit is
+         *     not offered by API yet, so subscribing to one answers `422` and none is
+         *     sent until it is. They are listed so a client built now knows them.
+         *
          *     `ping` is deliberately absent — it is sent only by
          *     `POST /webhooks/{webhookId}/test`, regardless of what the subscription
          *     covers, so it is not something to subscribe to.
          * @enum {string}
          */
-        WebhookEventType: "*" | "ticket.created" | "ticket.replied" | "ticket.statusChanged" | "ticket.csatSubmitted" | "ticket.informationRequired" | "voice.call.completed" | "voice.voicemail.received" | "voice.recording.ready" | "trunk.down" | "trunk.up" | "voice.hold.placed" | "voice.hold.released" | "number.assigned" | "number.unassigned" | "number.released" | "number.suspended" | "number.reactivated" | "ipnd.recordRejected" | "trunk.planChangeScheduled" | "trunk.planChangeCancelled" | "trunk.planChanged" | "bookedChange.applied" | "bookedChange.cancelled" | "bookedChange.failed" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "payment.received" | "payment.succeeded" | "payment.failed" | "payment.reversed" | "creditNote.issued" | "dispute.raised" | "dispute.decided" | "invoice.overdue" | "paymentMethod.expiring" | "credit.thresholdReached" | "credit.callsBlocked" | "credit.callsRestored" | "priceRise.noticed" | "usage.thresholdReached" | "usageAlert.triggered" | "data.realm.approved" | "data.realm.rejected" | "data.radius.sessionRetrieved" | "order.statusChanged" | "order.delayed" | "order.appointmentRequired" | "order.ntdFull" | "port.actionRequired" | "service.provisioned" | "service.suspended" | "service.resumed" | "service.disconnected" | "service.ceaseScheduled" | "diagnostic.completed" | "serviceHealth.reportReady" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "outage.opened" | "outage.updated" | "outage.closed" | "degradation.opened" | "degradation.updated" | "degradation.closed" | "quote.completed" | "quote.actionRequired" | "quote.closed" | "transit.blackhole.placed" | "transit.blackhole.released" | "transit.blackhole.expired" | "endUser.spendThreshold" | "callerId.statusChanged" | "endUser.creditNote.issued" | "endUser.dispute.raised" | "endUser.dispute.decided" | "sms.received" | "sms.delivered" | "sms.failed" | "fax.received" | "fax.sent" | "fax.failed" | "account.suspended" | "account.reinstated" | "endUser.created" | "endUser.updated" | "endUser.suspended" | "endUser.reactivated" | "webhook.endpointDisabled" | "delegation.used" | "export.ready" | "export.failed";
+        WebhookEventType: "*" | "ticket.created" | "ticket.replied" | "ticket.statusChanged" | "ticket.csatSubmitted" | "ticket.informationRequired" | "voice.call.completed" | "voice.voicemail.received" | "voice.recording.ready" | "trunk.down" | "trunk.up" | "voice.hold.placed" | "voice.hold.released" | "number.assigned" | "number.unassigned" | "number.released" | "number.suspended" | "number.reactivated" | "ipnd.recordRejected" | "trunk.planChangeScheduled" | "trunk.planChangeCancelled" | "trunk.planChanged" | "bookedChange.applied" | "bookedChange.cancelled" | "bookedChange.failed" | "bookedChange.rescheduled" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "payment.received" | "payment.succeeded" | "payment.failed" | "payment.reversed" | "creditNote.issued" | "dispute.raised" | "dispute.decided" | "invoice.overdue" | "paymentMethod.expiring" | "credit.thresholdReached" | "credit.callsBlocked" | "credit.callsRestored" | "priceRise.noticed" | "usage.thresholdReached" | "usageAlert.triggered" | "data.realm.approved" | "data.realm.rejected" | "data.radius.sessionRetrieved" | "order.statusChanged" | "order.delayed" | "order.appointmentRequired" | "order.ntdFull" | "port.actionRequired" | "service.provisioned" | "service.suspended" | "service.resumed" | "service.disconnected" | "service.ceaseScheduled" | "diagnostic.completed" | "serviceHealth.reportReady" | "ontUpgrade.completed" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "outage.opened" | "outage.updated" | "outage.closed" | "degradation.opened" | "degradation.updated" | "degradation.closed" | "quote.completed" | "quote.actionRequired" | "quote.closed" | "transit.blackhole.placed" | "transit.blackhole.released" | "transit.blackhole.expired" | "endUser.spendThreshold" | "callerId.statusChanged" | "endUser.creditNote.issued" | "endUser.dispute.raised" | "endUser.dispute.decided" | "sms.received" | "sms.delivered" | "sms.failed" | "fax.received" | "fax.sent" | "fax.failed" | "account.suspended" | "account.reinstated" | "endUser.created" | "endUser.updated" | "endUser.suspended" | "endUser.reactivated" | "webhook.endpointDisabled" | "delegation.used" | "export.ready" | "export.failed";
         /** @description Limits an endpoint to some services or end users. An event about a service is sent when its service is in `serviceIds` or its end user is in `endUserIds`. An event about no service or end user (an invoice, a ticket) is sent only when the endpoint names its type in `events`, not through `*`. Empty lists, or no filters, mean every event the endpoint takes. */
         WebhookFilters: {
             /**
@@ -24359,7 +25718,12 @@ export interface components {
          * @description A family violence safety record on an end user (F2025L00664). Legal
          *     obligations attach to this data: see the End users safety help page. While
          *     one is active with `suppressContactDisclosure`, the end user's contacts are
-         *     masked on every other read.
+         *     masked on every other read. The record's own safe contacts (the safe
+         *     number, email and postal address) are masked on every read of it, this one
+         *     included: `safeContactNumber`, `safeContactEmail` and `safePostalAddress`
+         *     are always null here, `safeContactsMasked` says whether any is recorded,
+         *     and only `POST /end-users/{endUser}/safety-records/{recordId}/safe-contacts/reveal`
+         *     returns them.
          */
         EndUserSafetyRecord: {
             /**
@@ -24375,9 +25739,13 @@ export interface components {
             agreedCommunicationMethod?: "phone" | "sms" | "email" | "post" | "online_chat" | "webform" | null;
             agreedCommunicationTime?: string | null;
             suppressContactDisclosure: boolean;
+            /** @description Whether the record holds a safe number, safe email or safe postal address. They are masked on this read; the safe-contacts reveal returns them, audited. */
+            safeContactsMasked: boolean;
+            /** @description Always null: masked. Read it with the safe-contacts reveal. Write it on the record's create or update; left out of an update, it is kept. */
             safeContactNumber?: string | null;
+            /** @description Always null: masked. Read it with the safe-contacts reveal. Write it on the record's create or update; left out of an update, it is kept. */
             safeContactEmail?: string | null;
-            /** @description Where their bills are posted under `safe_post`, never the end user's own address. Stored encrypted, and returned only on these safety-record reads (`safety:read`), as the safe number and email are. Null: none recorded. */
+            /** @description Where their bills are posted under `safe_post`, never the end user's own address. Always null here: masked, as the safe number and email are. Read it with the safe-contacts reveal. */
             safePostalAddress?: components["schemas"]["EndUserAddress"] | null;
             /**
              * @description How the end user wants their bills while the record is active: `safe_email` emails bills and billing notices to `safeContactEmail` only; `safe_post` sends none and alerts you to post them to `safePostalAddress`; `portal_only` sends none, and they read their bills in the portal; `none` sends no bills or billing notices. Null: bills follow `agreedCommunicationMethod`.
@@ -24423,8 +25791,12 @@ export interface components {
             agreedCommunicationTime?: string | null;
             /** @default true */
             suppressContactDisclosure: boolean;
+            /** @description Stored encrypted and masked on every read. On a change, left out keeps it and null clears it. */
             safeContactNumber?: string | null;
-            /** Format: email */
+            /**
+             * Format: email
+             * @description Stored encrypted and masked on every read. On a change, left out keeps it and null clears it.
+             */
             safeContactEmail?: string | null;
             /** @description Where their bills are posted under `safe_post`. A PO Box is fine. Null clears it. `safe_post` with no safe postal address on the record is refused (422, on `safePostalAddress`). */
             safePostalAddress?: components["schemas"]["EndUserAddress"] | null;
@@ -26824,6 +28196,8 @@ export interface components {
             endUser?: string | null;
             /** @description The line's live numbers, E.164 digits without the `+`. */
             numbers: string[];
+            /** @description Of `numbers`, the ones whose route sends calls to this line. A number can be on the line, and billed there, while it is routed somewhere else; empty while `numbers` is not means no call reaches the line. */
+            numbersRoutedHere?: string[];
             /** @description True while the line has no live number. It bills from the day it is ordered but cannot make or receive calls until its number is ordered, as the portal's Residential Lines list shows with Awaiting Number. */
             awaitingNumber: boolean;
             /** @description The number the line presents on outbound calls. It is set to the line's own number when that number lands on the line; null until then. */
@@ -27088,10 +28462,44 @@ export interface components {
             submitted: boolean;
             /** Format: date-time */
             submittedAt: string | null;
+            /**
+             * Format: date-time
+             * @description The time the bundle's submit holds it for, its draft data orders, number orders and trunk alike, sent then; null when it holds nothing.
+             */
+            sendAt: string | null;
             /** @description Why the bundle could not move on at its last attempt, or null. */
             blockedReason: string | null;
             /** @description The end user the bundle is for, by its public number, or null. */
             endUser: string | null;
+            /** @description The running total of the bundle's draft data orders at today's prices, as the portal's bundle page shows it: each draft's `price` added up. A draft with no plan yet, or one your prices do not cover, is counted in `unpricedDrafts` and left out of the sum. Number orders and the trunk are not in it. Null for a key without `billing:read`. */
+            total: {
+                /** @example AUD */
+                currency: string;
+                /** @example 790.00 */
+                monthlyExGst: string;
+                /** @example 79.00 */
+                monthlyGst: string;
+                /** @example 869.00 */
+                monthlyIncGst: string;
+                /** @example 990.00 */
+                oneOffExGst: string;
+                /** @example 99.00 */
+                oneOffGst: string;
+                /** @example 1089.00 */
+                oneOffIncGst: string;
+                /** @description How many draft data orders are in the sum. */
+                pricedDrafts: number;
+                /** @description How many draft data orders have no price yet, and are left out of the sum. */
+                unpricedDrafts: number;
+            } | null;
+            /** @description The first date one of the bundle's drafts is removed if it is not checked out, and whether Keep (`POST /bundles/{id}/keep`) can still keep any of them. Each item's `draftRemoval` has its own date. Null when none of its drafts is removed. */
+            draftRemoval: {
+                /** Format: date-time */
+                removesAt: string;
+                /** @description How many of its drafts are removed if not checked out. */
+                drafts: number;
+                canKeep: boolean;
+            } | null;
             items: components["schemas"]["BundleItem"][];
             /** Format: date-time */
             createdAt: string;
@@ -27631,6 +29039,8 @@ export interface components {
             };
             /** Format: date-time */
             bookedAt: string | null;
+            /** @description True when we are holding a booked disconnect for a person to decide, because the carrier could not take it: it does not go on `effectiveOn` until we send, move or cancel it, and a `bookedChange.*` event tells you which. `effectiveOn` stays the day it was booked for. Always false for a plan change. */
+            held: boolean;
         };
         /** @description A background export (`POST /exports`): its state, and once it is `ready` the file's size, its row count and a signed link to download it. The webhook events carry the same fields without the link. */
         ApiExport: {
@@ -28227,6 +29637,32 @@ export interface components {
                  * @example The plan change could not be applied to the trunk. Contact us with the change's id.
                  */
                 reason: string;
+            };
+        };
+        /** @description The delivery for `bookedChange.rescheduled`: a data disconnect booked on your account for a later day was moved to another day by Check Networks. It is the same booking, with the same `id`. `data` is the entry `GET /account/booked-changes` now lists, with its new `effectiveOn`, plus the day it was moved from; `resourceUrl` is the data service it changes. */
+        WebhookBookedChangeRescheduledEvent: {
+            /**
+             * Format: uuid
+             * @description Unique per emitted event — use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "bookedChange.rescheduled";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: components["schemas"]["BookedChange"] & {
+                /**
+                 * Format: date
+                 * @description The day the change was due on before it was moved, Sydney time; null when it had no day (it was held for Check Networks to check after its day came).
+                 * @example 2026-02-03
+                 */
+                previousEffectiveOn: string | null;
             };
         };
         /** @description The delivery for `export.ready` and `export.failed`: a background export (`POST /exports`) has its file, or could not be written. `data` is the export as `GET /exports/{exportId}` shows it, without the download link; `resourceUrl` is that read, which hands out a fresh link. */
@@ -28904,7 +30340,7 @@ export interface components {
                 numbers?: string[];
             };
         };
-        /** @description The delivery envelope for `order.delayed`: an order held for a later submit time. Sent when the hold starts, when its time changes, and when we hold it for you at its time because it could not be sent (`heldForAction`). Nothing has been sent to the carrier. Once it is sent, `order.statusChanged` follows as for any order; a cancelled held order is announced there under its PND. A booked disconnection never sends this event. */
+        /** @description The delivery envelope for `order.delayed`: an order held for a later submit time. Sent when the hold starts, when its time changes, and when we hold it for you at its time because it could not be sent (`heldForAction`). Nothing has been sent to the carrier. Once it is sent, `order.statusChanged` follows as for any order; a cancelled held order is announced there under its PND. A booked disconnection never sends this event, and nor does an order you sent that the carrier asked us to try again: that order is in progress, and we resend it ourselves. */
         WebhookOrderDelayedEvent: {
             /**
              * Format: uuid
@@ -29242,6 +30678,52 @@ export interface components {
                  * @description When the report was stored and became readable.
                  */
                 readyAt: string;
+            };
+        };
+        /** @description An ONT upgrade on one of your Opticomm data services ended. */
+        WebhookOntUpgradeCompletedEvent: {
+            /**
+             * Format: uuid
+             * @description Unique per emitted event — use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "ontUpgrade.completed";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /** @enum {string} */
+                serviceType: "data";
+                /**
+                 * @description The service id used by the data endpoints.
+                 * @example OAC000000123456
+                 */
+                serviceId: string | null;
+                /** @description Whether the ONT was upgraded. False when the carrier closed the upgrade without doing it; the service is unchanged. */
+                succeeded: boolean;
+                /**
+                 * @description The speed asked for with the upgrade, by its SKU, or null when none was recorded.
+                 * @example Opt-WSL3-500-50
+                 */
+                targetSku: string | null;
+                /**
+                 * @description The same speed, by its name.
+                 * @example Opticomm Home 500/50
+                 */
+                targetSpeed: string | null;
+                /** @description Whether the change to the target speed was submitted after the upgrade. Always false when `succeeded` is false. When the upgrade succeeded but this is false, the change could not be sent yet (most often the site does not offer the speed yet): our staff are told and follow it up, and the service stays on its current speed. */
+                speedChangeSubmitted: boolean;
+                /**
+                 * Format: date-time
+                 * @description When we recorded the outcome.
+                 */
+                completedAt: string;
             };
         };
         /**
@@ -30296,6 +31778,11 @@ export interface components {
         SmsStatus: "pending" | "delivered" | "failed";
         /** @description Bulk export format. Omit for paged JSON; `csv` or `ndjson` streams every message the other filters match as one download, newest first, and `page`/`perPage` are ignored. Each row has `id`, `sentAt`, `direction`, `from`, `to`, `message`, `parts`, `status` and `statusReason`. An unrecognised value returns `422`. */
         SmsExportFormat: "csv" | "ndjson";
+        /**
+         * @description Recommended. A unique value for this send, such as a UUID, so that retrying it never sends twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. Without it, a key is made from the request and the current minute: the same message from the same sender to the same number from the same API key within that minute is sent once, and the repeat returns the first send's response. See Idempotency, above.
+         * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+         */
+        IdempotencyKeyDerived: string;
         /**
          * @description The end user's number. An end user of another account answers 404, as an unknown number does.
          * @example 820412
@@ -32052,6 +33539,47 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    get_data_capacity: {
+        parameters: {
+            query: {
+                /** @description The premises the orders are for: an NBN Location ID (LOC…) or an Opticomm Property ID (OPC…). */
+                locId: string;
+                /** @description How many more services you plan to order on this path. */
+                services: number;
+                /** @description The download speed of each, in Mbps (100 for a 100/40 plan). */
+                downMbps: number;
+                /** @description `l3` for a service that ends on our network, `l2` for a Layer 2 handoff to your interconnect, which checks that interconnect too. */
+                deliveryMode?: "l3" | "l2";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            locId: string;
+                            /** @description True when the path has room for the services asked about, false when ordering them would take it past what it is sized for. */
+                            hasCapacity: boolean;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     get_data_layer2_destinations: {
         parameters: {
             query?: {
@@ -32208,6 +33736,291 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_data_delayed_orders: {
+        parameters: {
+            query?: {
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`, never changed. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page: a whole number from `1` to `200`, `50` when left out. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`, never reduced or rounded. */
+                perPage?: components["parameters"]["PerPage"];
+                /** @description Order by this field, `-` in front for descending. An unknown field is `422`. */
+                sort?: "submitDateTime" | "-submitDateTime" | "createdAt" | "-createdAt";
+                /** @description Search: rows whose searchable fields contain this text, ignoring case. Each list's description names the fields it searches. At most 100 characters; a longer value is refused with `422 - validation_failed`. */
+                q?: components["parameters"]["Q"];
+                /**
+                 * @description Only rows changed at or after this time: an ISO 8601 date or date-time, such as `2026-11-01` or `2026-11-01T09:00:00Z`. A date alone means the start of that day (UTC). A value that is not ISO 8601 is refused with `422 - validation_failed`.
+                 * @example 2026-11-01T09:00:00Z
+                 */
+                updatedSince?: components["parameters"]["UpdatedSince"];
+                /**
+                 * @description Only rows created at or after this time: an ISO 8601 date or date-time. A date alone means the start of that day (UTC). A value that is not ISO 8601 is refused with `422 - validation_failed`.
+                 * @example 2026-11-01
+                 */
+                createdFrom?: components["parameters"]["CreatedFrom"];
+                /**
+                 * @description Only rows created at or before this time: an ISO 8601 date or date-time. A date alone includes the whole of that day (UTC). A value that is not ISO 8601 is refused with `422 - validation_failed`.
+                 * @example 2026-11-30
+                 */
+                createdTo?: components["parameters"]["CreatedTo"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description When this query was received, in UTC
+                         */
+                        queryDateTime: string;
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        results: components["schemas"]["DelayedOrderItem"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    post_data_delayed_order: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description **Required.** A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Without it the request answers `400`. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DataDelayedOrderCreate"] & {
+                    /**
+                     * Format: date-time
+                     * @description When to submit this order to the carrier. Must be at least 15 minutes into the future and no more than 30 days into the future.
+                     *     Must be an ISO 8601 date-time with its UTC offset, for example `2026-12-01T09:00:00+11:00` or `2026-11-30T22:00:00Z`. A time without an offset is refused with a 422 naming the field.
+                     */
+                    submitTimestamp: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["DelayedOrderItem"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_data_delayed_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["DataDelayedOrder"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    delete_data_delayed_order: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The order is cancelled. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patch_data_delayed_order_reschedule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description The new time to submit to the carrier. Must be at least 15 minutes into the future and no more than 30 days into the future.
+                     *     Must be an ISO 8601 date-time with its UTC offset, for example `2026-12-01T09:00:00+11:00` or `2026-11-30T22:00:00Z`. A time without an offset is refused with a 422 naming the field.
+                     */
+                    submitTimestamp: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["DelayedOrderItem"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patch_data_delayed_order_submit: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description **Required.** A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Without it the request answers `400`. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description The submission outcome. The order now has its carrier order id and appears on its carrier group (for Opticomm, /opticomm/productOrders). */
+                        result: {
+                            success?: boolean;
+                            /**
+                             * @description The carrier order id assigned.
+                             * @example OPO000000000000
+                             */
+                            id?: string;
+                            message?: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description The order has already been submitted and can no longer be submitted manually. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
@@ -32851,6 +34664,17 @@ export interface operations {
                             /** Format: date-time */
                             queryDateTime: string;
                             outages: (components["schemas"]["NetworkOutage"] & {
+                                /** @description Each update we posted on the outage, with its time, oldest first so the newest is last: the one current when the outage was published, and every one since. The newest is the outage's `additionalInfo`. */
+                                updates: {
+                                    /**
+                                     * Format: date-time
+                                     * @description When the update was posted.
+                                     * @example 2026-11-24T03:15:00+00:00
+                                     */
+                                    at: string;
+                                    /** @example A technician is on site replacing the faulty card. */
+                                    text: string;
+                                }[];
                                 /**
                                  * @description The count of services the outage hit, by each of its `affectedServiceTypes`; null for a type we have no count of.
                                  * @example {
@@ -34715,12 +36539,14 @@ export interface operations {
                  */
                 appointmentSlotType?: "AM" | "PM" | "AHA" | "CA";
                 /**
-                 * @description (Optional) Priority Assist required or not.
+                 * @description (Optional) Priority Assist required or not: `true`/`false` or `1`/`0`.
                  *     Priority timeslots will only be returned if "true" and the Appointment SLA value is "Standard".
                  *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-                 *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the query is refused with a 422 on `priorityAssist` before the carrier is asked.
+                 *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user); otherwise the query is refused with a 422 on `priorityAssist` before the carrier is asked.
                  */
                 priorityAssist?: boolean;
+                /** @description (Optional) Ours, not the carrier's: the number of the end user the appointment is for, as `POST /data/orders` takes it. With `priorityAssist` "true" it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`. Left out, the account's own registration counts, or the one on your own end user (made when you register yourself); another end user's counts only when named. */
+                endUser?: string;
                 /**
                  * @description (Conditional) For FTTN/C Fibre Uplift appointments only.
                  *     Specify as "Fibre" if uplifting a FTTN or FTTC location to Fibre.
@@ -34953,10 +36779,12 @@ export interface operations {
                      * @description (Optional) Priority Assist required or not.
                      *     Priority timeslots will only be returned if "true" and the Appointment SLA value is "Standard".
                      *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-                     *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the reservation is refused with a 422 on `priorityAssist` before the carrier is asked.
+                     *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user); otherwise the reservation is refused with a 422 on `priorityAssist` before the carrier is asked.
                      * @default false
                      */
                     priorityAssist?: boolean;
+                    /** @description (Optional) Ours, not the carrier's: the number of the end user the appointment is for, as `POST /data/orders` takes it. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`. Left out, the account's own registration counts, or the one on your own end user (made when you register yourself); another end user's counts only when named. */
+                    endUser?: string;
                     /**
                      * @description (Optional) ID of an NBN Trouble Ticket relevant to this appointment.
                      *     e.g., "INC190100002402"
@@ -35445,6 +37273,359 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    get_delayed_orders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelayedOrders"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    post_delayed_order: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description **Required.** A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Without it the request answers `400`. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": (components["schemas"]["NfasProductOrderRequest"] | components["schemas"]["schema"] | components["schemas"]["schema-2"] | components["schemas"]["schema-3"] | {
+                    locId: components["schemas"]["locId"];
+                    bandwidthProductSku: components["schemas"]["bandwidthProductSku"];
+                    orderReference: components["schemas"]["orderReference"];
+                    informedConsent: components["schemas"]["informedConsent"];
+                    appointmentId: components["schemas"]["appointmentId"];
+                    /** @constant */
+                    fibreUplift: true;
+                }) & ({
+                    endUser?: components["schemas"]["endUser"];
+                    endUserType?: components["schemas"]["endUserType"];
+                    addons?: components["schemas"]["addons"];
+                    /**
+                     * @description (Optional) A Fibre Uplift: an NFAS order onto a new NTD at a location whose qualification says `upliftAvailable`, placed now with its `appointmentId`.
+                     * @default false
+                     */
+                    fibreUplift?: boolean;
+                    /**
+                     * Format: date-time
+                     * @description When to submit this order to nbn. Must be at least 15 minutes into the future and no more than 30 days into the future.
+                     *     Must be an ISO 8601 date-time with its UTC offset, for example `2026-12-01T09:00:00+11:00` or `2026-11-30T22:00:00Z`. A time without an offset is refused with a 422 naming the field.
+                     *     Required unless `appointmentId` is sent; not read when it is.
+                     */
+                    submitTimestamp?: string;
+                } | unknown | unknown);
+            };
+        };
+        responses: {
+            /** @description Created: held as a Delayed Order until `submitTimestamp`, or, with an `appointmentId`, placed with nbn now with that appointment. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["DelayedOrderItem"] | {
+                            /** @description The Check Networks Delayed Order Reference #, by which it is cancelled. */
+                            id: string;
+                            /** @enum {string} */
+                            status: "Submitted";
+                            /**
+                             * Format: date-time
+                             * @description When the order was placed with nbn.
+                             */
+                            submitDateTime?: string;
+                            /** @description The nbn order ID. */
+                            orderId?: string | null;
+                            /** @description The appointment the order was placed with. */
+                            appointmentId: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    post_delayed_order_note: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Reference # of the Pending Order to attach this note to.
+                     *     For Example: "PND000000000000"
+                     */
+                    reference: string;
+                    /** @description The textual contents of the note. */
+                    text: string;
+                    /** @description (Optional) The author to be listed for this note. */
+                    author?: string;
+                    /** @description (Optional) The role of the author who made this note. */
+                    authorRole?: string;
+                    /** @description (Optional) The id of the author who made this note. */
+                    authorId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["Success"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_delayed_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @description The Check Networks Delayed Order Reference. */
+                            id?: string;
+                            /** @enum {string} */
+                            status?: "Delayed";
+                            /**
+                             * Format: date-time
+                             * @description When the order is scheduled to submit.
+                             */
+                            submitDateTime?: string | null;
+                            locId?: string;
+                            bandwidthProductSku?: string;
+                            restorationSlaSku?: string | null;
+                            customerReference?: string;
+                            ntdId?: string | null;
+                            unidPortId?: string | null;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    delete_delayed_order: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The order was placed with its appointment and is with nbn: the cancellation is asked for, and our team withdraws it with nbn. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @enum {string} */
+                            status: "WithdrawalRequested";
+                            /** @description What happens next, to show your customer. */
+                            message: string;
+                        };
+                    };
+                };
+            };
+            /** @description The order is cancelled. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patch_delayed_order_reschedule: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description The new time to submit to nbn. Must be at least 15 minutes into the future and no more than 30 days into the future.
+                     *     Must be an ISO 8601 date-time with its UTC offset, for example `2026-12-01T09:00:00+11:00` or `2026-11-30T22:00:00Z`. A time without an offset is refused with a 422 naming the field.
+                     */
+                    submitTimestamp: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["DelayedOrderItem"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    patch_delayed_order_submit: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description **Required.** A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Without it the request answers `400`. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description The Check Networks Delayed Order Reference # */
+                delayedOrderRef: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["Success"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     post_disconnect_product: {
         parameters: {
             query?: never;
@@ -35666,10 +37847,12 @@ export interface operations {
                      * @description (Optional) Whether Priority Assistance is required.
                      *     Defaults to "false" if value not set.
                      *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-                     *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+                     *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
                      * @default false
                      */
                     priorityAssist?: boolean;
+                    /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+                    endUser?: string;
                     /**
                      * @description The copper pair (CPI #) this order runs over, or "NEW" to
                      *     order a new line.
@@ -35889,10 +38072,12 @@ export interface operations {
                      * @description (Optional) Whether Priority Assistance is required.
                      *     Defaults to "false" if value not set.
                      *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-                     *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+                     *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
                      * @default false
                      */
                     priorityAssist?: boolean;
+                    /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+                    endUser?: string;
                     /**
                      * @description The Reference Number of the Network Termination Device (NTD) to place the order against.
                      *     Specify "NEW" in this field to order against a new NTD.
@@ -36113,10 +38298,12 @@ export interface operations {
                      * @description (Optional) Whether Priority Assistance is required.
                      *     Defaults to "false" if value not set.
                      *     Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement.
-                     *     "true" is accepted only for a customer on our Priority Assistance register; otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
+                     *     "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user, never another end user's); otherwise the order is refused with a 422 on `priorityAssist` before anything is drafted.
                      * @default false
                      */
                     priorityAssist?: boolean;
+                    /** @description (Optional) Ours, not the carrier's `endUserRef`: the number of the end user the order is for, as `POST /data/orders` takes it. The order and its service are that end user's. With `priorityAssist` true it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`, or on `endUser` without the flag. */
+                    endUser?: string;
                     /**
                      * @description (Conditional) NBN Appointment ID to attach to this order.
                      *     An Appointment with Demand Type "Standard Install" is required
@@ -36759,8 +38946,10 @@ export interface operations {
                  *     For Example: "APT000000000000"
                  */
                 appointmentId?: string;
-                /** @description (Optional) Whether Priority Assistance is required. Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement. "true" is accepted only for a customer on our Priority Assistance register; otherwise the check is refused with a 422 on `priorityAssist` before the carrier is asked. */
+                /** @description (Optional) Whether Priority Assistance is required: `true`/`false` or `1`/`0`. Only specify "true" where the end user is eligible for a Downstream Priority Assistance Service in accordance with NBN Co's Wholesale Broadband Agreement. "true" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user); otherwise the check is refused with a 422 on `priorityAssist` before the carrier is asked. */
                 priorityAssist?: boolean;
+                /** @description (Optional) Ours, not the carrier's: the number of the end user the order would be for, as `POST /data/orders` takes it. With `priorityAssist` "true" it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`. Left out, the account's own registration counts, or the one on your own end user (made when you register yourself); another end user's counts only when named. */
+                endUser?: string;
                 /** @description (Optional) Installation Workforce */
                 installationWorkforce?: "NBN Co Install" | "NBN Co Install End User" | "RSP Install" | "RSP Install End User";
                 /** @description (Optional) Service Transfer Type. */
@@ -37296,7 +39485,7 @@ export interface operations {
                     password?: string;
                     /**
                      * Format: uuid
-                     * @description (Conditional) - Required for Layer 2 Orders. Layer 2 is not offered at the moment: a request with a destination answers 422.
+                     * @description (Conditional) - Required for Layer 2 Orders.
                      *     The Peer NNI to use as the "Destination" of the Layer 2 link for this Service, where its traffic will be handed over to you.
                      *     Use the Provisioning Layer 2 Destinations API (`GET /nbn/provisioning/layer2/destinations`) for allowed values.
                      *     Do not specify this field for a Layer 3 Order.
@@ -38084,10 +40273,12 @@ export interface operations {
                     /** @enum {string} */
                     endUserType?: "Residential" | "Business";
                     /**
-                     * @description (Optional) Sent to the carrier as its priority assist flag. "Yes" is accepted only for a customer on our Priority Assistance register; otherwise the reservation is refused with a 422 on `priorityAssist` before the carrier is asked.
+                     * @description (Optional) Sent to the carrier as its priority assist flag. "Yes" is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user); otherwise the reservation is refused with a 422 on `priorityAssist` before the carrier is asked.
                      * @enum {string}
                      */
                     priorityAssist?: "Yes" | "No";
+                    /** @description (Optional) Ours, not the carrier's: the number of the end user the appointment is for, as `POST /data/orders` takes it. With `priorityAssist` "Yes" it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`. Left out, the account's own registration counts, or the one on your own end user (made when you register yourself); another end user's counts only when named. */
+                    endUser?: string;
                     place: {
                         /** @example OPC000000010859 */
                         id: string;
@@ -38343,8 +40534,10 @@ export interface operations {
                 appointmentSlotType?: "AM" | "PM";
                 appointmentType?: "Appointment";
                 endUserType?: "Residential" | "Business";
-                /** @description (Optional) "Yes" is accepted only for a customer on our Priority Assistance register; otherwise the search is refused with a 422 on `priorityAssist`. */
+                /** @description (Optional) "Yes" asks the carrier for priority timeslots, as the appointment booking sends it. It is accepted only for a customer on our Priority Assistance register (the end user named in `endUser`, or when none is named the account or your own end user); otherwise the search is refused with a 422 on `priorityAssist`. */
                 priorityAssist?: "Yes" | "No";
+                /** @description (Optional) Ours, not the carrier's: the number of the end user the appointment would be for, as `POST /data/orders` takes it. With `priorityAssist` "Yes" it is that end user's registration that counts; an end user that is not this account's is refused with a 422 on `priorityAssist`. Left out, the account's own registration counts, or the one on your own end user (made when you register yourself); another end user's counts only when named. */
+                endUser?: string;
             };
             header?: never;
             path?: never;
@@ -39095,7 +41288,7 @@ export interface operations {
                     password?: string;
                     /**
                      * Format: uuid
-                     * @description (Conditional) - Required for Layer 2 Orders. Layer 2 is not offered at the moment: a request with a destination answers 422.
+                     * @description (Conditional) - Required for Layer 2 Orders.
                      *     The Peer NNI to use as the "Destination" of the Layer 2 link for this Service, where its traffic will be handed over to you.
                      *     Use the Layer 2 Destinations API (`GET /opticomm/provisioning/layer2/destinations`) for allowed values.
                      *     Do not specify this field for a Layer 3 Order.
@@ -39449,7 +41642,7 @@ export interface operations {
                      */
                     emergencyAddressId?: string;
                     /**
-                     * @description Where calls go: the trunk, forwarded to a number (`redirect`), or a SIP address (`sip_address`). Time of day, geographic routes and failovers are set on the number once it is live.
+                     * @description Where calls go: the trunk, forwarded to a number (`redirect`), or a SIP address (`sip_address`). Time of day, geographic routes and failovers are set on the number once it is live. A Res Line always has a number that rings it, so its first number must be `trunk`: `redirect` or `sip_address` on a line with no number ringing it, and none on order to, is a `422`.
                      * @default trunk
                      * @enum {string}
                      */
@@ -39545,7 +41738,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description One choice for each Res Line the release would leave with no number, as a `409` `res_line_needs_number` names them. */
+                    resLineResolutions?: components["schemas"]["ResLineResolution"][];
+                };
+            };
+        };
         responses: {
             /** @description The cancellation is queued. */
             202: {
@@ -39566,13 +41766,16 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description Check Networks has suspended the number, which only Check Networks can lift, or a trunk presents it as its default caller ID. Nothing changed. */
+            /** @description Check Networks has suspended the number, which only Check Networks can lift, or a trunk presents it as its default caller ID. Or, with `code` `res_line_needs_number`, it is a Res Line's last number and no choice was sent for the line. Nothing changed. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -39639,6 +41842,8 @@ export interface operations {
                         /** @description The signing secret. Required for `yeastar` while none is stored; generated for `generic` and `3cx` when left out. */
                         secret?: string | null;
                     };
+                    /** @description One choice for each Res Line the route would leave with no number, as a `409` `res_line_needs_number` names them. */
+                    resLineResolutions?: components["schemas"]["ResLineResolution"][];
                 };
             };
         };
@@ -39668,12 +41873,14 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The request sent `routeType`, and the number has more than one route (a failover, time-of-day or geographic routing) that a single route would delete. The message names the steps. Nothing changed: send `replaceRouting: true` to replace them, or the whole chain as `routing`. */
+            /** @description The request sent `routeType`, and the number has more than one route (a failover, time-of-day or geographic routing) that a single route would delete. The message names the steps. Nothing changed: send `replaceRouting: true` to replace them, or the whole chain as `routing`. Or, with `code` `res_line_needs_number`, the route would leave a Res Line with no number: `error.resLines` names each line, and the request is sent again with `resLineResolutions`. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
@@ -41390,12 +43597,12 @@ export interface operations {
     send_sms: {
         parameters: {
             query?: never;
-            header: {
+            header?: {
                 /**
-                 * @description **Required.** A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Without it the request answers `400`. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @description Recommended. A unique value for this send, such as a UUID, so that retrying it never sends twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. Without it, a key is made from the request and the current minute: the same message from the same sender to the same number from the same API key within that minute is sent once, and the repeat returns the first send's response. See Idempotency, above.
                  * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
                  */
-                "Idempotency-Key": components["parameters"]["IdempotencyKeyRequired"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyDerived"];
             };
             path?: never;
             cookie?: never;
@@ -44130,6 +46337,57 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    reveal_end_user_safety_record_safe_contacts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The end user's number. An end user of another account answers 404, as an unknown number does.
+                 * @example 820412
+                 */
+                endUser: components["parameters"]["EndUserPath"];
+                /** @description The safety record's `id`. */
+                recordId: components["parameters"]["SafetyRecordPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The record's safe contacts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: {
+                            /**
+                             * Format: uuid
+                             * @description The record's public id.
+                             */
+                            id: string;
+                            safeContactNumber?: string | null;
+                            safeContactEmail?: string | null;
+                            safePostalAddress?: components["schemas"]["EndUserAddress"] | null;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -53626,6 +55884,7 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     get_data_sq_batch: {
@@ -54206,6 +56465,8 @@ export interface operations {
                 "application/json": {
                     position?: number;
                     waitsForPrevious?: boolean;
+                    /** @description `true` to accept a draft data order's new, higher price (`checkoutBlockedReason` `price_changed`), so it can be checked out. */
+                    acceptNewPrice?: boolean;
                 };
             };
         };
@@ -54246,7 +56507,26 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description When to send the bundle, its drafts, number orders and trunk alike, at least 15 minutes and at most 30 days away. Left out or null, they are sent now.
+                     * @example 2026-12-01T02:00:00+10:00
+                     */
+                    sendAt?: string | null;
+                    /**
+                     * @description The ids of the draft data orders to check out, as the bundle read shows them. Left out or null, every ready draft is checked out.
+                     * @example [
+                     *       "PND000000000901",
+                     *       "PND000000000902"
+                     *     ]
+                     */
+                    orders?: string[] | null;
+                };
+            };
+        };
         responses: {
             /** @description The ready items are on their way. */
             202: {
@@ -54260,8 +56540,84 @@ export interface operations {
                             released: string[];
                             /** @description The ids of the items that follow once the items above them complete. */
                             waiting: string[];
+                            /** @description One answer for each draft data order the submit was for: those in `orders`, else every draft in the bundle. */
+                            orders: {
+                                /**
+                                 * @description The draft's id, as given.
+                                 * @example PND000000000901
+                                 */
+                                id: string;
+                                /**
+                                 * @description `submitted`: checked out, and sent as the bundle's order allows. `scheduled`: checked out and held for `sendAt`. `placed`: with `sendAt`, an nbn draft a technician attends, placed now with its booked appointment rather than held. `refused`: not checked out, and still a draft in the bundle.
+                                 * @enum {string}
+                                 */
+                                outcome: "submitted" | "scheduled" | "placed" | "refused";
+                                /** @description Why it was refused, or null. */
+                                reason: components["schemas"]["CheckoutBlockedReason"] | null;
+                                /** @description What to do about `reason`, in words for this draft. */
+                                message: string | null;
+                                /** @description For `price_changed`, the price today to accept; else null. Null too for a key without `billing:read`. */
+                                price: components["schemas"]["DraftOrderPrice"] | null;
+                            }[];
                             bundle: components["schemas"]["Bundle"];
                         };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            /** @description A prepaid balance, less what sent orders hold, does not cover the chosen ready data orders together; or an id in `orders` is not a data order in this bundle (named in `fields`); or, with `sendAt`, an nbn draft a technician attends has no install appointment booked (the `reason` names the drafts). Nothing was sent. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "status": 422,
+                     *         "code": "validation_failed",
+                     *         "reason": "Your prepaid balance does not cover this checkout: the chosen drafts cost $348.00 up front, ex GST (short by $48.00). Check out fewer drafts, or top up. Nothing was sent."
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    delete_bundle_send_time: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The bundle's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bundle, its items drafts again and its `sendAt` null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["Bundle"];
                     };
                 };
             };
@@ -54273,6 +56629,98 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    update_bundle_send_time: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The bundle's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @description The new time, at least 15 minutes and at most 30 days away.
+                     * @example 2026-12-02T02:00:00+10:00
+                     */
+                    sendAt: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The bundle, with its new `sendAt`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["Bundle"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    keep_bundle_drafts: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. A unique value for this operation, such as a UUID, so that retrying it never does the work twice. Sending the same key and the same request again returns the stored response with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The bundle's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many drafts were kept, and the bundle with their new removal dates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @description How many drafts were kept. */
+                            kept: number;
+                            bundle: components["schemas"]["Bundle"];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
         };
     };
     get_vpn_groups: {
@@ -57504,6 +59952,28 @@ export interface operations {
             };
         };
     };
+    webhook_booked_change_rescheduled: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookBookedChangeRescheduledEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     webhook_export_ready: {
         parameters: {
             query?: never;
@@ -58284,6 +60754,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebhookServiceHealthReportReadyEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_ont_upgrade_completed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookOntUpgradeCompletedEvent"];
             };
         };
         responses: {
