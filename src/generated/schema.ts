@@ -674,7 +674,16 @@ export interface paths {
          * Get Pricing
          * @description >**Required Scope(s):** billing:read
          *
-         *     Returns your current wholesale pricing.
+         *     Returns your current wholesale pricing: every product you can sell, with
+         *     what you pay for it.
+         *
+         *     Each row says what the product is (`family`), how it is charged
+         *     (`billingInterval`, `chargedPer`, `termMonths`) and how to order it
+         *     (`order`), so you can list, group and order your products from it
+         *     alone. A price-on-application product we have not priced for you yet is
+         *     a row with `priceOnApplication` true and no money fields. The PAYG SIP
+         *     trunk is a row with no money fields too: its calls are priced by
+         *     destination, and `GET /account/pricing/call-rates` lists those rates.
          *
          *     This is the price you pay. Do not disclose it to your customers or publicly.
          */
@@ -748,7 +757,8 @@ export interface paths {
          * Get Range Pricing
          * @description >**Required Scope(s):** billing:read
          *
-         *     Returns your current wholesale pricing for one product range.
+         *     Returns your current wholesale pricing for one product range, each row as
+         *     `GET /account/pricing` lists it, with its `family` and `order`.
          *
          *     This is the price you pay. Do not disclose it to your customers or publicly.
          */
@@ -884,6 +894,92 @@ export interface paths {
          *     The check is advice. If it answers false, we still accept and build an order you place. A path over capacity is slower at busy times. We don't refuse the order.
          */
         get: operations["get_data_capacity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/interconnects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Interconnects
+         * @description >**Required Scope(s):** data:read
+         *
+         *     Lists your interconnects: your own ports on our switch, where layer 2
+         *     handoff services and private network sites are handed to you. Each has
+         *     its site, its port's state, its size, the tags it reserves, the tags in
+         *     use with the service or network site that holds each, and the tags your
+         *     pending orders have chosen.
+         *
+         *     The Wholesale Portal shows the same on its Interconnects page. To check
+         *     one tag before you use it, call
+         *     `GET /data/interconnects/{interconnectId}/tags/{tag}`.
+         */
+        get: operations["get_data_interconnects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/interconnects/{interconnectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Retrieve an Interconnect
+         * @description >**Required Scope(s):** data:read
+         *
+         *     One of your interconnects, as `GET /data/interconnects` lists it.
+         */
+        get: operations["get_data_interconnect"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/interconnects/{interconnectId}/tags/{tag}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a Tag on an Interconnect
+         * @description >**Required Scope(s):** data:read
+         *
+         *     Whether a tag can be used on one of your interconnects, before you name
+         *     it as the `cTag` of a layer 2 order or give it to a private network site.
+         *
+         *     It is refused when it is outside 2 to 4094, when it is a POI's tag on a
+         *     per-POI port, or when a service or a private network site already holds
+         *     it, and `heldBy` names which. A tag one of your pending orders has
+         *     already chosen is available, with a warning naming that order: the
+         *     service built first keeps the tag, and the other is refused when it is
+         *     built.
+         *
+         *     This is the same check `POST /data/provisioning/layer2` makes with a
+         *     `cTag`, so the answer here is the answer you get there. It reserves
+         *     nothing. The answer is always a 200 for a number; it is in the body.
+         */
+        get: operations["get_data_interconnect_tag"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1433,6 +1529,9 @@ export interface paths {
          *     `contract` is the term end and what disconnecting today would charge. It
          *     is null when there is no term.
          *
+         *     `suspension` says whether you can suspend or resume the service, why
+         *     not when you cannot, and the suspension on it now.
+         *
          *     If a carrier reference was reused, the live service answers first. A
          *     suspended one comes next, then the newest.
          */
@@ -1633,6 +1732,168 @@ export interface paths {
         get: operations["get_data_service_disconnect_quote"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/services/{ref}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disconnect a Service
+         * @description Disconnects the service, as the portal's Disconnect does. The call is the
+         *     same for an NBN and an Opticomm service. It places a cease with the
+         *     carrier, so it needs `data:delete`.
+         *
+         *     Limit: 30 per minute for the account (carrier write).
+         *
+         *     **Warning:** A disconnect cannot be undone once the carrier has it. To
+         *     move the service to another provider, have the gaining provider order a
+         *     transfer instead.
+         *
+         *     Without `ceaseOn`, or with today, the cease goes to the carrier now. The
+         *     service stays live until the carrier completes it, and the
+         *     `service.disconnected` webhook says when. With a later day, up to 90 days
+         *     ahead (Sydney time), the disconnect is booked for that day and
+         *     `bookedChange` names it. The service stays live and billed until then.
+         *     `DELETE /account/booked-changes/{id}` cancels the booking before that day.
+         *
+         *     A service still in contract has an early termination charge.
+         *     GET /data/services/{ref}/disconnect-quote prices it. The first request
+         *     answers `422` with the code `charge_acknowledgement_required` and the
+         *     charge in `error.charge`. Send `acknowledgeEarlyTermination: true` to
+         *     accept it and disconnect. The charge bills when the service ceases.
+         *
+         *     A service that has already ended is `409`. One the carrier will not
+         *     disconnect is `422`, with the reason.
+         */
+        post: operations["post_data_service_disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/services/{ref}/speed-change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a Service's Speed Options
+         * @description Lists the speeds the service can change to, each priced for your account
+         *     as the portal's Change Speed window prices it. The list is the same for an
+         *     NBN and an Opticomm service: plans we sell, that the premises can take, in
+         *     the same family as the plan the service is on now.
+         *
+         *     `monthlyPrice` is the new plan's monthly price and `monthlyChange` the
+         *     difference from `currentMonthlyPrice`, negative for a lower plan. Billing
+         *     moves to the new price from the day the carrier completes the change,
+         *     pro-rated. A lower plan inside the contract term has an early termination
+         *     charge when the change completes, and the term ends with it.
+         *
+         *     When no speed is offered, `options` is empty and `notOfferedReason` says
+         *     why: the service is not live, the premises' speeds could not be checked
+         *     just now (ask again shortly), or no other speed is available there.
+         *     Reading the options changes nothing.
+         */
+        get: operations["get_data_service_speed_change"];
+        put?: never;
+        /**
+         * Change a Service's Speed
+         * @description Changes the service to another speed, as the portal's Change Speed does.
+         *     The call is the same for an NBN and an Opticomm service. It places a
+         *     Modify order with the carrier, so it needs `data:update`.
+         *
+         *     Limit: 30 per minute for the account (carrier write).
+         *
+         *     Send one of the `bandwidthProductSku` values
+         *     GET /data/services/{ref}/speed-change lists. Any other value is `422`,
+         *     and so is a service that offers no speed change, with the reason.
+         *
+         *     `202` says the order is placed. Follow it on GET /data/orders/{id}. The
+         *     service stays live while the change completes, and the
+         *     `order.statusChanged` webhook says when it does. Billing moves to the new
+         *     price from the day it completes, pro-rated.
+         */
+        post: operations["post_data_service_speed_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/services/{ref}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend a Service
+         * @description Stops the end user connecting, as the portal's Suspend does. The call is
+         *     the same for an NBN and an Opticomm service.
+         *
+         *     **This is not a disconnection.** The carrier is not asked, the service
+         *     stays in place, and it keeps billing. Use it for abuse, an unpaid end
+         *     user, or at the end user's own request. To end a service, disconnect it.
+         *
+         *     You can suspend a service only where Check Networks runs its sign-in.
+         *     `suspension.offered` on GET /data/services/{ref} says whether you can,
+         *     and `suspension.notOfferedReason` says why not. Any other service answers
+         *     `409` with that reason, and so does one already suspended.
+         *
+         *     The suspension takes effect within the time `takesEffect` gives. Any
+         *     session online is dropped, and the end user cannot connect again until
+         *     the service is resumed. A reason is required. It is recorded against the
+         *     service. The `service.suspended` webhook says the service is suspended.
+         */
+        post: operations["post_data_service_suspend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/data/services/{ref}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume a Suspended Service
+         * @description Lifts a suspension you placed, here or in the portal, as the portal's
+         *     Resume does. The end user can connect again within the time
+         *     `takesEffect` gives, and the `service.resumed` webhook says when the
+         *     service is live again.
+         *
+         *     A service also suspended for an unpaid account stays suspended until
+         *     that is cleared, and its `status` still reads Suspended. Lifting your
+         *     suspension never lifts that one.
+         *
+         *     Only Check Networks can lift a suspension it placed. That answers `409`
+         *     and the service stays suspended, so contact support. A service with no
+         *     suspension of yours to lift answers `409` too. A reason is required. It
+         *     is recorded against the service.
+         */
+        post: operations["post_data_service_resume"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2857,6 +3118,116 @@ export interface paths {
          *     It returns only the results of tests run through Check Networks Tools.
          */
         get: operations["get_test_results"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nbn/enterprise-ethernet/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your Enterprise Ethernet orders
+         * @description >**Required Scope(s):** data:read
+         *
+         *     Your NBN Enterprise Ethernet orders, newest first, as the portal's
+         *     Enterprise Ethernet Orders page lists them. Narrow the list with `status`,
+         *     `quoteId` or `externalRef`. A value outside its set is `422`.
+         */
+        get: operations["list_enterprise_ethernet_orders"];
+        put?: never;
+        /**
+         * Order Enterprise Ethernet on a quote
+         * @description >**Required Scope(s):** data:create
+         *
+         *     Orders NBN Enterprise Ethernet at a premises, on one of your quotes for it
+         *     that is still in date, as the portal's Order button on a quote does. The
+         *     order is priced on the catalogue product its class of service, bandwidth
+         *     and term pick at the quote's region and zone. See the price first with
+         *     `GET /nbn/enterprise-ethernet/price`. No fibre build charge is raised by
+         *     the order: our team adds any by hand.
+         *
+         *     Our staff accept the order and place it with the carrier. Each step after,
+         *     ours and the carrier's, sends `order.statusChanged` with `orderType:
+         *     enterpriseEthernet`, and emails your users who have data order updates on.
+         *     When the carrier completes it, the service is made for `endUser` and billing
+         *     starts. Read the order any time with
+         *     `GET /nbn/enterprise-ethernet/orders/{orderId}`.
+         *
+         *     The choices are the carrier's own words, given as the enums below.
+         *
+         *     A `422` names the field when the quote is not yours, is not in date or is
+         *     for another premises, when `endUser` is not one of your business end users,
+         *     or when the choices are not priced for your account. Give `externalRef` and
+         *     `metadata` to keep your own reference: the service takes them once live. A
+         *     reference another of your services or open orders holds is a `422`.
+         *
+         *     An account that may not place orders is refused with `403 - forbidden` and
+         *     the reason, as a data order is.
+         */
+        post: operations["create_enterprise_ethernet_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nbn/enterprise-ethernet/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's id, as `POST /nbn/enterprise-ethernet/orders` and `order.statusChanged` give it. */
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an Enterprise Ethernet order
+         * @description >**Required Scope(s):** data:read
+         *
+         *     One of your Enterprise Ethernet orders: its state, and once we have
+         *     placed it with the carrier, the carrier's steps, delivery dates,
+         *     reschedule reasons and notes, and whether its cancel point of no return
+         *     has passed. Another account's order answers 404, as a missing one does.
+         */
+        get: operations["get_enterprise_ethernet_order"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nbn/enterprise-ethernet/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Price Enterprise Ethernet on a quote
+         * @description >**Required Scope(s):** data:read
+         *
+         *     The monthly price and setup fee your account pays for Enterprise Ethernet
+         *     on one of your in-date quotes, for a class of service, bandwidth and term.
+         *     It is the catalogue product those choices pick at the quote's region and
+         *     zone, at your price, and the one `POST /nbn/enterprise-ethernet/orders`
+         *     would order. The quote's fibre build cost is not in it.
+         *
+         *     A quote that is not yours or not in date is a `422` naming `quoteId`. A
+         *     choice not priced for your account is a `422` naming `bandwidth`.
+         */
+        get: operations["get_enterprise_ethernet_price"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5528,8 +5899,9 @@ export interface paths {
          *
          *     We set the order up in the background. The call answers `202` with the
          *     order and a `Location` to read it from. Poll it until it is `completed` or
-         *     `failed`. The `Idempotency-Key` is required, so a retry never orders
-         *     twice.
+         *     `failed`, or subscribe to `number.orderCompleted` and `number.orderFailed`,
+         *     which carry the order's `externalRef` and `endUser`. The `Idempotency-Key`
+         *     is required, so a retry never orders twice.
          */
         post: operations["order_number"];
         delete?: never;
@@ -5811,7 +6183,9 @@ export interface paths {
          *     Returns the account's fax plans, oldest first, paged like every list.
          *     You get open plans by default. Pass `status=closed` for closed ones, or
          *     `status=all` for both. `q` searches the plan's numbers and its end user's
-         *     reference.
+         *     reference. Filter by `endUser` for one end user's plans, or by
+         *     `externalRef` for the plan holding your own reference. Each plan carries
+         *     its `addresses`.
          *
          *     A key for one end user gets only that end user's plans.
          */
@@ -5827,6 +6201,11 @@ export interface paths {
          *
          *     The call answers `422` when the account cannot take new orders. That is
          *     when it is over its credit limit or overdue.
+         *
+         *     `externalRef` and `metadata` are yours to set. A reference another of
+         *     your fax plans holds, open or closed, is a 422, and no plan is opened. A
+         *     retry after a lost answer can find the plan with
+         *     `GET /fax/plans?externalRef=`.
          */
         post: operations["create_fax_plan"];
         delete?: never;
@@ -5852,7 +6231,8 @@ export interface paths {
          * Get a Fax Plan
          * @description >**Required Scope(s):** fax:read
          *
-         *     Returns one fax plan, with the pages it has sent this month.
+         *     Returns one fax plan, with the pages it has sent this month and the email
+         *     addresses it sends and receives faxes through.
          *
          *     A key for one end user gets only that end user's plans. Any other plan is
          *     `404`.
@@ -5867,13 +6247,25 @@ export interface paths {
          *     Closes the plan. Every number comes off it and stops sending and receiving
          *     faxes: its sender addresses are removed and its Fax to Email route is
          *     cleared. The plan stops billing today. A fax already queued still sends.
+         *     The plan keeps your `externalRef` and `metadata`.
          *
          *     Closing a plan that is already closed changes nothing and returns `204`.
          */
         delete: operations["close_fax_plan"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change a Fax Plan's Reference
+         * @description >**Required Scope(s):** fax:update
+         *
+         *     Sets your own `externalRef` and `metadata` on the plan, open or closed.
+         *     Nothing else about the plan changes. A reference another of your fax
+         *     plans holds is a 422. So is a request that sends neither field. A field
+         *     you leave out is left as it is. Send null to clear one.
+         *
+         *     A key for one end user cannot call this.
+         */
+        patch: operations["update_fax_plan"];
         trace?: never;
     };
     "/fax/plans/{planId}/numbers": {
@@ -6336,6 +6728,418 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transit/offerings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List IP Transit Offerings
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     The delivery options you may order IP transit on, by name, as the
+         *     portal's Order IP Transit page offers them. Each is priced for your
+         *     account: the monthly price of each Mbps committed and, where the
+         *     offering may burst, the price of each Mbps of the month's 95th
+         *     percentile above the commit.
+         *
+         *     An offering your price book does not price yet answers `priced: false`
+         *     and null prices. Ask us before ordering on it.
+         */
+        get: operations["list_transit_offerings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/asn-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an AS Number's Contacts
+         * @description >**Required Scope(s):** transit:create
+         *
+         *     The first step of a BGP order. Before we route an AS number, we prove
+         *     you hold it: we email a code to a contact the internet registries list
+         *     for it, and you send the code back. This lists those contacts, masked,
+         *     so you can choose one for `POST /transit/asn-proofs`.
+         *
+         *     A private AS number, one with no contact, or registries we cannot read
+         *     just now answer `422` with the reason on `asn`.
+         */
+        get: operations["list_transit_asn_contacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/asn-proofs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an AS Number Proof Code
+         * @description >**Required Scope(s):** transit:create
+         *
+         *     Emails a code for the AS number to one of the contacts `GET
+         *     /transit/asn-contacts` listed. Send the code to `POST
+         *     /transit/asn-proofs/{proofId}/check`. Once it passes, give the proof's
+         *     `id` as `asnProofId` on `POST /transit/orders`.
+         *
+         *     Sending again sends a new code, and the last one no longer works. Too
+         *     many codes for one AS number in a short time answer `422` with the
+         *     reason on `contactId`.
+         */
+        post: operations["send_transit_asn_proof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/asn-proofs/{proofId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an AS Number Proof Code
+         * @description >**Required Scope(s):** transit:create
+         *
+         *     A try at the code we emailed. A wrong code is not an error: `verified`
+         *     is false and `outcome` says why. `wrong` means try again; `expired`,
+         *     `tries` (too many wrong tries), `replaced` (a newer code was sent) and
+         *     `used` mean send a new code. Another account's proof answers `404`.
+         */
+        post: operations["check_transit_asn_proof"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List IP Transit Orders
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     Your IP transit orders, newest first, including any our staff placed
+         *     for you. Each one names the service it became once we have set it up.
+         *
+         *     Narrow the list with `status` or `externalRef`, or search the order
+         *     reference with `q`. `externalRef` matches
+         *     the reference the order was placed with, or the one on the service it
+         *     became. A value outside its set or its form is `422`.
+         */
+        get: operations["list_transit_orders"];
+        put?: never;
+        /**
+         * Order IP Transit
+         * @description >**Required Scope(s):** transit:create
+         *
+         *     Orders an IP transit service, as the portal's Order IP Transit page
+         *     does. We record the order and start building it at once: we check it,
+         *     assign the addressing and set up our side. Follow it with `GET
+         *     /transit/orders/{orderId}` or the `transit.orderStatusChanged` event.
+         *     The service it becomes goes live on `service.provisioned`.
+         *
+         *     Choose a delivery option from `GET /transit/offerings` and a commit in
+         *     Mbps. The commit is at most the offering's capacity and 10,000 Mbps; for
+         *     more, contact us. `burstPolicy: burst_95th` lets the service burst above
+         *     its commit, on an offering that may burst.
+         *
+         *     `mode: static` routes an assignment of our IPv4 addresses to you, of
+         *     the size in `requestedPrefixV4`. `mode: bgp` peers with your network:
+         *       - Give `peerAsn`, your public AS number, proved first with `GET
+         *         /transit/asn-contacts`, `POST /transit/asn-proofs` and its check.
+         *         Send the proof's id as `asnProofId`. We check the proof again when
+         *         we validate the order, and an order on a proof that did not pass
+         *         goes to our staff (`exception`).
+         *       - Give either `asSet`, the AS-SET we filter your routes on, or
+         *         `prefixes`, up to 50 prefixes you will announce. Not both. IPv4
+         *         prefixes are no longer than /24 and IPv6 no longer than /48. A
+         *         prefix that is ours or another customer's is refused.
+         *
+         *     Give `externalRef` and `metadata` to keep your own reference on it. We
+         *     hold them on the order and set them on the service when we set it up.
+         *     A reference another of your transit services holds, or another open
+         *     transit order holds for its service, is a `422` before anything is
+         *     recorded.
+         *
+         *     An account that may not place orders is refused with `403 - forbidden`
+         *     and the reason. That covers its credit or an onboarding check.
+         */
+        post: operations["create_transit_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an IP Transit Order
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     One of your IP transit orders, and the service it became once we have
+         *     set it up. Another account's order answers `404`.
+         */
+        get: operations["get_transit_order"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List IP Transit Services
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     Your IP transit services, newest first. Narrow the list with `state` or
+         *     `externalRef`, or search the service number with `q`. A value outside
+         *     its set or its form is `422`.
+         */
+        get: operations["list_transit_services"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/services/{serviceNumber}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get an IP Transit Service
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     One of your IP transit services, as the portal's service page shows it.
+         *     Another account's service answers `404`.
+         */
+        get: operations["get_transit_service"];
+        put?: never;
+        post?: never;
+        /**
+         * Cease an IP Transit Service
+         * @description >**Required Scope(s):** transit:delete
+         *
+         *     Ceases one of your IP transit services, as Cancel on the portal's
+         *     service page does. We take the service down on our side shortly after.
+         *     It then answers `state: cancelled`, and the `service.disconnected`
+         *     event is sent. Price it first with `GET
+         *     /transit/services/{serviceNumber}/cease-quote`.
+         *
+         *     A service still in contract has an early termination charge. The first
+         *     request answers `422` with the code `charge_acknowledgement_required`
+         *     and the charge in `error.charge`. Send `acknowledgeEarlyTermination=true`
+         *     to accept it and cease the service. The charge is the cease quote's,
+         *     and it is billed with the cease on your next invoice.
+         *
+         *     A service that cannot be ceased from its state answers `409`. Another
+         *     account's service answers `404`. If we cannot submit the cease just
+         *     then, the answer is `503`, and nothing is ceased or charged. Try again
+         *     shortly.
+         */
+        delete: operations["delete_transit_service"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/services/{serviceNumber}/bgp-session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a BGP Session
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     The BGP session of a BGP IP transit service: the AS numbers, the link
+         *     addresses, the routes we send you and the prefix limits. The password
+         *     is not here. `POST /transit/services/{serviceNumber}/bgp-password` shows
+         *     it, once, on `secrets:read`.
+         *
+         *     A static service, which has no session, answers `404`.
+         */
+        get: operations["get_transit_bgp_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/services/{serviceNumber}/bgp-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show a BGP Session Password
+         * @description >**Required Scope(s):** secrets:read
+         *
+         *     The BGP session's password (TCP MD5), the one time it is shown, as Show
+         *     password on the portal's service page. We record when it was shown, and
+         *     `GET /transit/services/{serviceNumber}/bgp-session` then answers
+         *     `passwordShownAt`. Store it as you would any secret.
+         *
+         *     Asked again, or for a session with no password, the answer is `409`
+         *     with the reason. Contact us for a new password.
+         */
+        post: operations["show_transit_bgp_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/services/{serviceNumber}/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get IP Transit Traffic
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     One month's traffic on the service: hourly averages in and out, and the
+         *     95th percentile. A burstable service is billed on the 95th percentile:
+         *     the higher of in and out, over 5-minute samples across the days it was
+         *     live in the month, held to its burst limit. Each Mbps above the commit
+         *     is billed at the offering's burst rate. This is measured the way the
+         *     month is billed. For the current month it is the figure so far.
+         *
+         *     `period` is a month, `YYYY-MM`, one of the last 13. It defaults to this
+         *     month. Months follow the bill's calendar, Brisbane time. Any other value
+         *     is `422`.
+         *
+         *     A service we have not set up yet answers `409`. If traffic cannot be
+         *     read just then, the answer is `503`. Try again shortly.
+         */
+        get: operations["get_transit_traffic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transit/services/{serviceNumber}/cease-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Price a Cease
+         * @description >**Required Scope(s):** transit:read
+         *
+         *     Prices what ceasing the service today would charge, as the portal's
+         *     Cancel dialog shows it. It uses the same early termination quotes the
+         *     cease bills, so the total is the charge `DELETE
+         *     /transit/services/{serviceNumber}` asks you to accept. There is one line
+         *     per subscription that pays for the service. A line past its term
+         *     charges nothing. Reading the quote books nothing and changes nothing.
+         */
+        get: operations["get_transit_cease_quote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transit/services/{serviceNumber}/blackholes": {
         parameters: {
             query?: never;
@@ -6350,11 +7154,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List Blackholes (Not Available Yet)
-         * @description **Not available yet.** IP transit is not offered by API yet. This
-         *     endpoint answers `404`, and `transit:read` cannot be granted until it is.
-         *
-         *     >**Required Scope(s):** transit:read
+         * List Blackholes
+         * @description >**Required Scope(s):** transit:read
          *
          *     Returns the blackholes in force on an IP transit service, oldest first,
          *     paged like every list. It includes any that Check Networks placed on the
@@ -6364,12 +7165,8 @@ export interface paths {
         get: operations["list_transit_blackholes"];
         put?: never;
         /**
-         * Blackhole an Address (Not Available Yet)
-         * @description **Not available yet.** IP transit is not offered by API yet. This
-         *     endpoint answers `404`, and `transit:create` cannot be granted until it
-         *     is.
-         *
-         *     >**Required Scope(s):** transit:create
+         * Blackhole an Address
+         * @description >**Required Scope(s):** transit:create
          *
          *     Drops all traffic to one of the service's addresses, to stop an attack on
          *     it reaching your service. We drop the traffic at our border within a
@@ -6419,12 +7216,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Release a Blackhole (Not Available Yet)
-         * @description **Not available yet.** IP transit is not offered by API yet. This
-         *     endpoint answers `404`, and `transit:delete` cannot be granted until it
-         *     is.
-         *
-         *     >**Required Scope(s):** transit:delete
+         * Release a Blackhole
+         * @description >**Required Scope(s):** transit:delete
          *
          *     Releases a blackhole now, before it expires. Traffic to the address
          *     resumes within a minute or two. A blackhole that has already been
@@ -6572,6 +7365,8 @@ export interface paths {
          *
          *     A key limited to one end user sends only from that end user's own senders. That is a mobile number they hold, or a sender they asked for and we approved. Any other sender is rejected with the same `403`. The message is recorded against the end user, so it counts on their bill.
          *
+         *     A message your own key sends from one of an end user's senders is recorded against that end user too. It shows in their history, their webhook endpoints get its events, and it counts on their bill. One from your own sender is recorded against no end user.
+         *
          *     **A send is always idempotent.** A stuck retry loop in your client can bill and deliver the same message hundreds of times if the send is not de-duplicated. Send an `Idempotency-Key`, as the Idempotency guide above describes. A retry with the same key returns the original send's result instead of sending again. If your integration cannot send the header, you can leave it out. We then make a key from the request and the current minute. The same message from the same sender to the same number within that minute is sent once.
          *
          *     In the [sandbox](https://api.checknetworks.tools/docs/start/sandbox/#sms), send to its test numbers, each with a fixed outcome.
@@ -6621,6 +7416,8 @@ export interface paths {
          *     A key limited to one end user sends only from that end user's own
          *     senders, as on `POST /sms`. Any other sender is the same `403`. Each
          *     message is recorded against the end user, so it counts on their bill.
+         *     Your own key sending from one of an end user's senders records each
+         *     message against that end user too, as on `POST /sms`.
          *
          *     The call counts once against your rate limit, however many numbers it
          *     names.
@@ -8884,14 +9681,20 @@ export interface paths {
          * Give an End User a Service
          * @description >**Required Scope(s):** end-users:update
          *
-         *     Gives the end user one of your data services, trunks or numbers. A
-         *     service another end user holds moves to this one. The service then shows
-         *     in the end user's portal, and its charges and usage go on their bills.
+         *     Gives the end user one of your data services, trunks, Residential Lines
+         *     or numbers. A service another end user holds moves to this one. The
+         *     service then shows in the end user's portal, and its charges and usage go
+         *     on their bills.
+         *
+         *     A Residential Line is given with `kind: residentialLine` and its SIP
+         *     username. `kind: trunk` takes a SIP trunk only, and a line's username
+         *     sent with it is a 422. `PATCH /residential-lines/{username}` with
+         *     `endUser` does the same from the line's side, and takes a line back.
          *
          *     This is a link on our side only. Nothing changes at the carrier, such as
          *     the nbn end user of record. A cancelled data service, a terminated trunk
-         *     and another account's service answer 422. An archived end user takes no
-         *     service, and the call answers 409. Restore them first.
+         *     or line, and another account's service answer 422. An archived end user
+         *     takes no service, and the call answers 409. Restore them first.
          */
         post: operations["assign_end_user_service"];
         delete?: never;
@@ -8984,8 +9787,11 @@ export interface paths {
          *
          *     The call answers `403` with the code `no_end_user_portal_access` when
          *     the end user cannot use the portal. That happens when the portal is off
-         *     or has no domain, the end user is archived, or they have no active
-         *     login. A `portalUser`, `invoiceId` or `assignmentId` that is not theirs
+         *     or has no domain, the portal is not open to end users yet (you have not
+         *     published both your complaints process and your DFV statement, see
+         *     `endUserAccess` on `GET /compliance/dfv-statement`), the end user is
+         *     archived, or they have no active login. A link made before you
+         *     unpublished either one stops working too. A `portalUser`, `invoiceId` or `assignmentId` that is not theirs
          *     answers `422`.
          *
          *     We record each link in the end user's activity, naming the API key and
@@ -9286,7 +10092,7 @@ export interface paths {
          * @description >**Required Scope(s):** account:read
          *
          *     Returns the end-user portal's name, colour, support details, ticket
-         *     switch, email logo position and logos. These are the same details
+         *     switch, email logo position, logos and icon. These are the same details
          *     Portal Branding shows in the portal.
          */
         get: operations["get_end_user_portal_branding"];
@@ -9303,8 +10109,9 @@ export interface paths {
          *     change, and the portal's rules apply to the result. The display name is
          *     required, so set it with your first change. We refuse a brand colour
          *     that has less than 4.5:1 contrast against white, and the error gives
-         *     its ratio. Set logos with `PUT /end-user-portal/logos/{variant}`. Each
-         *     change is in your audit log under this key's name.
+         *     its ratio. Set logos with `PUT /end-user-portal/logos/{variant}` and the
+         *     icon with `PUT /end-user-portal/icon`. Each change is in your audit log
+         *     under this key's name.
          */
         patch: operations["patch_end_user_portal_branding"];
         trace?: never;
@@ -9346,6 +10153,45 @@ export interface paths {
          *     other than `light` or `dark` answers `404`.
          */
         delete: operations["delete_end_user_portal_logo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/end-user-portal/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download End-User Portal Icon
+         * @description >**Required Scope(s):** account:read
+         *
+         *     Returns the stored icon image. It answers 404 when none is set.
+         */
+        get: operations["get_end_user_portal_icon"];
+        /**
+         * Upload End-User Portal Icon
+         * @description >**Required Scope(s):** account:update
+         *
+         *     Replace the icon your end users see in their browser tab and on a
+         *     phone's home screen. Send the image as the multipart field `icon`. It is
+         *     a square PNG, at least 180 by 180 pixels and up to 512 KB. We never
+         *     accept SVG. We read the format from the file's content, not its name.
+         *     With no icon set, the portal shows a plain neutral icon.
+         */
+        put: operations["put_end_user_portal_icon"];
+        post?: never;
+        /**
+         * Remove End-User Portal Icon
+         * @description >**Required Scope(s):** account:update
+         *
+         *     Remove the icon. The portal goes back to a plain neutral icon. Removing
+         *     one that is not set does nothing.
+         */
+        delete: operations["delete_end_user_portal_icon"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9435,6 +10281,10 @@ export interface paths {
          *     and whether it is ready to publish, as the portal's Retail Settings
          *     shows it. Approve and publish it in the portal, at `portalUrl`. Answers
          *     `404` while the end-user portal is off on your account.
+         *
+         *     `endUserAccess` says whether your end users can use the portal yet: it
+         *     opens once this statement and your complaints process are both
+         *     published.
          */
         get: operations["get_compliance_dfv_statement"];
         /**
@@ -9445,8 +10295,9 @@ export interface paths {
          *     null or an empty string to clear one.
          *
          *     Approval belongs to the wording that was approved. Changing any of the
-         *     six wording fields revokes it and takes the statement off your portal
-         *     until it is approved and published again. `approvalRevoked` says when
+         *     six wording fields revokes it and takes the statement off your portal,
+         *     which closes the portal to your end users until it is approved and
+         *     published again. `approvalRevoked` says when
          *     that happened. `interimNotice` and `supportAvailableFrom` do not touch
          *     approval.
          */
@@ -9524,6 +10375,9 @@ export interface paths {
          *     whether it is ready to publish, as the portal's Retail Settings shows
          *     it. Approve and publish it in the portal, at `portalUrl`. Answers `404`
          *     while the end-user portal is off on your account.
+         *
+         *     `endUserAccess` says whether your end users can use the portal yet: it
+         *     opens once this process and your DFV statement are both published.
          */
         get: operations["get_compliance_complaints_process"];
         /**
@@ -9534,12 +10388,13 @@ export interface paths {
          *     empty string to clear one.
          *
          *     Approval belongs to the summaries that were approved. Changing either
-         *     summary revokes it and takes the process off your portal until it is
-         *     approved and published again. `approvalRevoked` says when that happened.
+         *     summary revokes it and takes the process off your portal, which closes
+         *     the portal to your end users until it is approved and published again.
+         *     `approvalRevoked` says when that happened.
          *     The contact details do not touch approval.
          *
-         *     `contactUrl` must be an `http` or `https` address, because we publish it
-         *     as a link.
+         *     `contactUrl` and `outageProceduresUrl` must be `http` or `https`
+         *     addresses, because we publish them as links.
          */
         put: operations["put_compliance_complaints_process"];
         post?: never;
@@ -9566,6 +10421,65 @@ export interface paths {
          *     Settled charges appear on List Payments as well.
          */
         get: operations["list_payment_charges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Charges
+         * @description >**Required Scope(s):** billing:read
+         *
+         *     Returns the one-off charges on your account, newest raised first, from
+         *     the moment each is raised: setup fees, early terminations, port fees,
+         *     charges on tickets and so on. You can pass a charge on to your own
+         *     customer without waiting for our invoice. Each charge stays on the list
+         *     once it is invoiced, with the invoice that carries it. `charge.raised`
+         *     tells you of a new one as it happens.
+         *
+         *     A product's setup fee is on the list from the day its service starts.
+         *     The bill run works it out, so it sends no `charge.raised`.
+         */
+        get: operations["list_charges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/charges/{chargeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The charge's `id`, as `GET /account/charges` and `charge.raised` give it.
+                 * @example 6f1d2c3b-4a59-4e68-9d7c-8b0a1f2e3d4c
+                 */
+                chargeId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get Charge
+         * @description >**Required Scope(s):** billing:read
+         *
+         *     Returns one one-off charge, whether it is still waiting for an invoice,
+         *     invoiced or cancelled. A charge outside your account returns `404`.
+         */
+        get: operations["get_charge"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9952,7 +10866,7 @@ export interface paths {
             query?: never;
             header?: never;
             path: {
-                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                 /** @description The service's reference, as invoice lines' `serviceRef`. */
                 serviceRef: string;
             };
@@ -11199,7 +12113,7 @@ export interface paths {
             path: {
                 /** @description The end user's number. */
                 endUser: string;
-                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                 serviceRef: string;
             };
             cookie?: never;
@@ -12563,6 +13477,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trunks/{username}/plan-change-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The trunk's `id`, or its SIP digest username.
+                 * @example 784512
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Preview a Trunk Plan Change
+         * @description >**Required Scope(s):** voice:read
+         *
+         *     Prices what `PATCH /trunks/{username}` with the same `type` and
+         *     `channels` would bill, and says when it takes effect. An upgrade takes
+         *     effect at once and is charged pro rata for the rest of the month. A
+         *     downgrade takes effect on the 1st. A change the PATCH would refuse, such
+         *     as the plan the trunk is on, is `422`. Reading it changes nothing.
+         */
+        get: operations["get_trunk_plan_change_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trunks/{username}/cancel-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The trunk's `id`, or its SIP digest username.
+                 * @example 784512
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Price a Trunk Cancel
+         * @description >**Required Scope(s):** voice:read
+         *
+         *     Prices what `DELETE /trunks/{username}` would charge now, from the same
+         *     early termination quotes the cancel bills, so you can show the charge
+         *     before you send it. It also says whether the trunk's numbers stop the
+         *     cancel. Reading it changes nothing.
+         */
+        get: operations["get_trunk_cancel_quote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/trunks/{username}/credential": {
         parameters: {
             query?: never;
@@ -12870,7 +13847,8 @@ export interface paths {
          * @description >**Required Scope(s):** voice:read
          *
          *     Returns your number orders, newest first. Each comes with its status, its
-         *     numbers once allocated, and its error if it failed.
+         *     numbers once allocated, and its error if it failed. Filter by the
+         *     `externalRef` an order was placed with, or by `endUser`.
          */
         get: operations["list_number_orders"];
         put?: never;
@@ -12968,6 +13946,9 @@ export interface paths {
          *     - `needsAttention=true`, which is ports stalled past their step's usual
          *       time, or past a date they carry. That is a cutover that passed or a
          *       verification code that lapsed.
+         *     - `externalRef`, which is the reference you gave the port.
+         *     - `endUser`, which is the end user the port is for, or the end user of
+         *       its trunk or Residential Line.
          *
          *     For a download, set `format=csv` or `format=ndjson`. The response streams
          *     every matching port instead of paged JSON, and `page` and `perPage` are
@@ -13015,6 +13996,13 @@ export interface paths {
          *       remind them after 7 days. We cancel the port after 14 days without a
          *       confirmation. An account with no end-user portal gets a `403` with
          *       `no_end_user_portal_access`.
+         *     - `externalRef` and `metadata` are your own reference and key-value pairs
+         *       for the port. Every port event carries them, and `GET /ports` filters by
+         *       `externalRef`. `endUser` is the end user the port is for. Each number
+         *       the port brings in is tagged to them, and takes the metadata, when it
+         *       completes. A port that brings in one number also gives it the
+         *       `externalRef`. Neither is the number's legal holder, whom `endUserName`
+         *       names.
          *
          *     A mobile port sends a verification code to the number straight away.
          *     Confirm it with `POST /ports/{reference}/confirm` within 30 minutes.
@@ -13063,6 +14051,9 @@ export interface paths {
          *
          *     A mobile port also carries its `verificationCode` dates and the number of
          *     wrong codes it can still take.
+         *
+         *     A scheduled fixed-line or inbound port carries `testFrom`, when its
+         *     numbers start routing on our network to test your PBX.
          */
         get: operations["get_port"];
         put?: never;
@@ -13070,7 +14061,43 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Set a Port's Cutover or Test Time
+         * @description >**Required Scope(s):** voice:update
+         *
+         *     Send one or more of these, as the port page in the portal sets them.
+         *
+         *     **The cutover you would like**, on a fixed-line or inbound port, until
+         *     the cutover is booked: `preferredCutoverOn` for a date, or `cutoverAsap:
+         *     true` for as soon as possible, not both. A date is a business day (not a
+         *     weekend or national public holiday) within 90 days of the request, and
+         *     at least this many business days from today:
+         *
+         *     - CAT A: 5.
+         *     - CAT C: 7, and only once the losing carrier has approved the port.
+         *       Before that, `cutoverAsap: false` says you will choose a date then.
+         *     - Inbound: 2.
+         *
+         *     The carriers set the real date. A booked port, a mobile port, or a date
+         *     outside these rules is a 422.
+         *
+         *     **The test time:** `testFrom` on a scheduled fixed-line or inbound port: when its
+         *     numbers start routing to your trunk on our network, so you can test your
+         *     PBX before the cutover. As the port page in the portal sets it.
+         *
+         *     - It can be any time from 48 hours before the cutover up to the cutover
+         *       itself. `null` puts it back to 24 hours before.
+         *     - It is an ISO 8601 time with its offset, or `Z`.
+         *     - Once the numbers route, it can no longer be changed.
+         *     - Billing starts at the cutover, whatever `testFrom` is.
+         *     - If the cutover moves, a `testFrom` outside the new window goes back to
+         *       24 hours before.
+         *
+         *     A port with no cutover booked, a mobile port, or a time outside the window
+         *     is a 422. `port.testRoutingStarted` is sent when the numbers start
+         *     routing.
+         */
+        patch: operations["update_port"];
         trace?: never;
     };
     "/ports/{reference}/confirm": {
@@ -13514,6 +14541,10 @@ export interface paths {
          *
          *     A key limited to one end user lists only that end user's senders. Those
          *     are the senders they asked for and the mobile numbers they hold.
+         *
+         *     Filter by `endUser` for the same list for one of your end users, or by
+         *     `externalRef` for the request holding your own reference. A declined
+         *     request carries our team's reason in `declineReason`.
          */
         get: operations["list_sms_senders"];
         put?: never;
@@ -13530,9 +14561,18 @@ export interface paths {
          *     The call answers `422` when the sender is malformed, already approved, or
          *     held by one of your end users.
          *
+         *     Name one of your end users in `endUser` to ask for the sender for them.
          *     A key limited to one end user asks for the sender as that end user, as
-         *     their portal does. Our team approves it as any other request. Once
-         *     approved, that end user's keys may send from it.
+         *     their portal does, and may name only itself. Our team approves it as any
+         *     other request. Once approved, that end user's keys may send from it.
+         *
+         *     `externalRef` and `metadata` are yours to set. A reference another of
+         *     your sender requests holds is a 422, and nothing is requested. Asking
+         *     again for the same sender replaces them with what you send, and a field
+         *     you leave out is kept. Withdrawing a request frees its reference.
+         *
+         *     When our team decides the request, `sms.senderApproved` or
+         *     `sms.senderDeclined` is sent, the decline with the reason.
          */
         post: operations["request_sms_sender"];
         delete?: never;
@@ -13609,6 +14649,11 @@ export interface paths {
          *     fax plans. Any other number is refused as a number on no plan. We record
          *     each fax against that end user and bill it to you as usual.
          *
+         *     A fax your own key sends from a number on an end user's fax plan is
+         *     recorded against that end user too. It shows in their fax history and
+         *     their webhook endpoints get its events. One from your own fax plan is
+         *     recorded against no end user.
+         *
          *     Send `multipart/form-data`. Documents are PDF or TIFF only, at most 5 of
          *     them, each at most 10 MB. If the cover page is on in your fax settings, it
          *     goes first and shows the subject, note and `replyEmail`.
@@ -13627,6 +14672,8 @@ export interface paths {
          *     - A document is the wrong type or too large.
          *     - There are too many documents.
          *     - A document fails the virus scan.
+         *
+         *     In the [sandbox](https://api.checknetworks.tools/docs/start/sandbox/#fax), fax only the numbers set aside for fiction. Four of them have a fixed outcome. Any other destination answers `422` on `to`.
          */
         post: operations["send_fax"];
         delete?: never;
@@ -13724,6 +14771,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandbox/fax/inbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a Test Fax
+         * @description >**Required Scope(s):** fax:send
+         *
+         *     **Sandbox only.** Call it on `https://api.checknetworks.dev`. Production
+         *     answers `404`.
+         *
+         *     A test fax arrives on one of your fax numbers a few seconds later. It
+         *     carries a one-page sample document and comes from `61255500199`. It is
+         *     received as a real fax is. We store it, route it as the number's fax
+         *     settings say and add it to your fax history, and `fax.received` fires.
+         *     The sandbox sends no email, so a fax routed to email reaches no inbox.
+         *
+         *     The number must be one of yours and on a fax plan. A number that isn't
+         *     yours answers `404`. One on no fax plan answers `422`.
+         *
+         *     A key for one end user can use only a number on one of that end user's
+         *     fax plans. Any other number answers `404`.
+         *
+         *     The call answers `202` with the fax's id. Read it with
+         *     `GET /fax/documents/{id}` once it has arrived.
+         */
+        post: operations["receive_sandbox_test_fax"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/account/allowed-countries": {
         parameters: {
             query?: never;
@@ -13813,7 +14898,8 @@ export interface paths {
          *
          *     Returns a paginated list of your residential lines, oldest first. A line
          *     with `awaitingNumber: true` is billing but has no number yet, so it can
-         *     make and receive no calls. Filter by `endUser` for one end user's lines.
+         *     make and receive no calls. Filter by `endUser` for one end user's lines,
+         *     or by `externalRef` for the line holding your own reference.
          */
         get: operations["list_residential_lines"];
         put?: never;
@@ -13829,6 +14915,12 @@ export interface paths {
          *     **The line bills from now.** It cannot make or receive calls until its
          *     number is ordered. It reads `awaitingNumber: true` until then. The answer
          *     carries the line's SIP password once. You cannot read it again.
+         *
+         *     `externalRef` and `metadata` are yours to set, as on a trunk. A reference
+         *     another of your trunks or lines holds is a 422, and no line is ordered.
+         *     So is one an open bundle holds for a trunk it will set up. A retry after
+         *     a lost answer can find the line with `GET
+         *     /residential-lines?externalRef=`.
          */
         post: operations["create_residential_line"];
         delete?: never;
@@ -13854,24 +14946,317 @@ export interface paths {
          * Get Residential Line
          * @description >**Required Scope(s):** voice:read
          *
-         *     Returns one of your residential lines, with its live numbers.
+         *     Returns one of your residential lines, with its live numbers and the
+         *     `connection` details its ATA or phone needs, including the
+         *     `connection.allowList` that a list of lines leaves out.
          */
         get: operations["get_residential_line"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Residential Line
+         * @description >**Required Scope(s):** voice:delete
+         *
+         *     Cancels a line for good, as Cancel on the portal's line page does. Its
+         *     billing stops. New calls are refused at once, and calls already in
+         *     progress are ended within a minute.
+         *
+         *     **Warning:** This action cannot be undone.
+         *
+         *     When the line's only live number is its `defaultCallerId`, as it is once
+         *     the number reaches the line, the cancel releases the number with the
+         *     line. If we cannot release the number
+         *     just then, the answer is `503` and nothing changes. Try again shortly. A
+         *     line with any other live number answers `422`. Route that number
+         *     somewhere else, or cancel it, first.
+         *
+         *     A line still in contract has an early termination charge. The first
+         *     request answers `422` with the code `charge_acknowledgement_required` and
+         *     the charge in `error.charge`. Send `acknowledgeEarlyTermination=true` to
+         *     accept it and cancel the line. We bill the accepted charge shortly after,
+         *     on your next invoice. If we cannot record the charge just then, the
+         *     answer is `503` and nothing changes. The line is not cancelled and
+         *     nothing is billed. Try again shortly.
+         *
+         *     Once cancelled, the line answers `404`.
+         */
+        delete: operations["delete_residential_line"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a Residential Line
+         * @description >**Required Scope(s):** voice:update
+         *
+         *     Moves an active line to the other plan, from today. The old plan is
+         *     billed up to today: when this month was already charged, your next
+         *     invoice credits its unused days. The new plan is charged pro rata for the
+         *     rest of the month. The answer's `planChange` gives each charge and credit,
+         *     as `GET /residential-lines/{username}/plan-change-preview` gives them
+         *     before you send it. A line that is not active is a 422. So is a change
+         *     onto the plan it is already on.
+         *
+         *     It also sets your own `externalRef` and `metadata` on the line, with or
+         *     without a plan. A reference another of your trunks or lines holds is a
+         *     422.
+         *
+         *     `endUser` gives the line to one of your end users, by its number, as
+         *     Assign End User on the portal's line page does. The line then shows in
+         *     that end user's portal, and its calls go on their bills. `null` takes the
+         *     line back, so it is your own again. Leave `endUser` out to keep it as it
+         *     is. An unknown or archived end user is a 422, and so is one whose retail
+         *     plan has no price for the line. This is a link on our side only: nothing
+         *     changes on the line itself.
+         *
+         *     A request that sends none of the four is a 422. When one part is
+         *     refused, nothing changes.
+         */
+        patch: operations["update_residential_line"];
+        trace?: never;
+    };
+    "/residential-lines/{username}/cancel-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Price a Residential Line Cancel
+         * @description >**Required Scope(s):** voice:read
+         *
+         *     Prices what `DELETE /residential-lines/{username}` would charge now, from
+         *     the same early termination quotes the cancel bills, so you can show the
+         *     charge before you send it. It also says whether the line's numbers stop
+         *     the cancel. Reading it changes nothing.
+         */
+        get: operations["get_residential_line_cancel_quote"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/residential-lines/{username}/plan-change-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
         /**
-         * Change a Residential Line's Plan
+         * Preview a Residential Line Plan Change
+         * @description >**Required Scope(s):** voice:read
+         *
+         *     Prices what `PATCH /residential-lines/{username}` with the same `plan`
+         *     would bill. A line's plan change takes effect at once: the new plan is
+         *     charged pro rata for the rest of the month, and the old plan is credited
+         *     its unused days. A change the PATCH would refuse, such as the plan the
+         *     line is on, is `422`. Reading it changes nothing.
+         */
+        get: operations["get_residential_line_plan_change_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/residential-lines/{username}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend Residential Line
          * @description >**Required Scope(s):** voice:update
          *
-         *     Moves an active line to the other plan, from today. The old plan's
-         *     monthly charge still applies to this billing period. The new one starts
-         *     today. A line that is not active is a 422. So is a change onto the plan
-         *     it is already on.
+         *     Suspends a line at once, as Suspend on the portal's line page does. A
+         *     suspended line can't make or receive calls. Calls to its numbers are
+         *     turned away before they ring, and its call forwarding, Do Not Disturb and
+         *     voicemail are not used. It **can always call 000** (and 112 and 106). For
+         *     an hour after one of those calls, calls to it are put through so the
+         *     emergency service can call back. Calls already up carry on, and the line
+         *     keeps billing. `POST /residential-lines/{username}/resume` reverses it.
+         *
+         *     Suspending a line that is already suspended answers `200` with the line
+         *     as it stands. The line then reads `status: suspended` and, when you
+         *     suspended it, `suspendedBy: account`.
          */
-        patch: operations["update_residential_line"];
+        post: operations["suspend_residential_line"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/residential-lines/{username}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Residential Line
+         * @description >**Required Scope(s):** voice:update
+         *
+         *     Resumes a line you suspended, as Resume on the portal's line page does.
+         *     You can resume only your own suspension. A line Check Networks suspended
+         *     answers `409` with the reason. It reads `suspendedBy: checkNetworks`, for
+         *     example for non-payment. It stays suspended until we lift the hold.
+         *
+         *     A line with no number still can't take calls once resumed. Send it a
+         *     number to have it ring.
+         *
+         *     Resuming a line that is already active answers `200` with the line as it
+         *     stands.
+         */
+        post: operations["resume_residential_line"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/residential-lines/{username}/credential": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Reveal Residential Line SIP Password
+         * @description >**Required Scope(s):** secrets:read
+         *
+         *     Returns a line's current SIP username and password, as Reveal Password on
+         *     the portal's line page does. Use it to set up an ATA or phone on an
+         *     existing line without rotating its password.
+         *
+         *     Reading a secret has its own scope. `voice:read` does not reveal it. We
+         *     record each reveal in the line's history with the API key that read it,
+         *     as we do for a reveal in the portal. We never record the password itself.
+         *
+         *     A cancelled line answers 404. So does a line whose password cannot be
+         *     read back. Rotate it to get a new one.
+         */
+        get: operations["reveal_residential_line_credential"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/residential-lines/{username}/credential/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate Residential Line SIP Password
+         * @description >**Required Scope(s):** voice:update
+         *
+         *     Rolls a new, generated SIP password onto the line's credential and
+         *     returns it **once**, as Update Password on the portal's line page does.
+         *     The username does not change.
+         *
+         *     **The old password stops working at once.** An ATA or phone still using
+         *     it fails its next registration or call until it has the new one.
+         *
+         *     Send an `Idempotency-Key`. A retry with the same key replays the first
+         *     answer, with the same password, rather than rotating twice. A cancelled
+         *     line answers 422.
+         */
+        post: operations["rotate_residential_line_credential"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/residential-lines/{username}/registration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get Residential Line Registration Status
+         * @description >**Required Scope(s):** voice:read
+         *
+         *     Returns the live SIP registration status for this line, as the
+         *     Registrations tab of the portal's line page shows it. We read it from
+         *     the real-time registration state, in the same shape as
+         *     `GET /trunks/{username}/registration`.
+         *
+         *     Each entry is an ATA, phone or app registered on the line now. A line
+         *     with none is not reachable, and `registered` is `false`.
+         */
+        get: operations["get_residential_line_registration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/residential-lines/{username}/settings": {
@@ -14114,7 +15499,9 @@ export interface paths {
          * @description >**Required Scope(s):** colocation:read
          *
          *     Your colocation services, newest first, as the portal's My Colocation
-         *     page lists them. `q` searches the service number.
+         *     page lists them. `q` searches the service number. `externalRef` and
+         *     `endUser` narrow it to the service holding your reference, or to one
+         *     end user's services.
          */
         get: operations["list_colocation_services"];
         put?: never;
@@ -14144,10 +15531,44 @@ export interface paths {
         get: operations["get_colocation_service"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Request a colocation cancellation
+         * @description >**Required Scope(s):** colocation:delete
+         *
+         *     Asks us to cancel one of your colocation services, as Request
+         *     Cancellation on the portal's My Colocation page does. It is a request:
+         *     our staff arrange for your equipment to come out of the rack, then end
+         *     the service. Until then the service stays live, and billed, and
+         *     `cancellationRequestedAt` shows when you asked. The request opens a
+         *     support ticket for our staff with the service linked, which shows on
+         *     the portal's Support page. The service then answers `state:
+         *     decommissioned`, and the `service.disconnected` event is sent.
+         *
+         *     A service still in contract has an early termination charge. The first
+         *     request answers `422` with the code `charge_acknowledgement_required`
+         *     and the charge in `error.charge`. Send `acknowledgeEarlyTermination=true`
+         *     to accept it and make the request. We raise the charge when we
+         *     decommission the service, for the term left on that day, and bill it on
+         *     your next invoice.
+         *
+         *     A service already asked to be cancelled, or already decommissioned,
+         *     answers `409`. Another account's service answers `404`. If we cannot
+         *     record the request just then, the answer is `503` and nothing changes.
+         *     Try again shortly.
+         */
+        delete: operations["delete_colocation_service"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update a colocation service
+         * @description >**Required Scope(s):** colocation:update
+         *
+         *     Sets your own `externalRef` and `metadata` on one of your colocation
+         *     services. Nothing else about the service changes here. A reference
+         *     another of your colocation services holds is a 422. A request that
+         *     sends neither is a 422. Another account's service answers `404`.
+         */
+        patch: operations["update_colocation_service"];
         trace?: never;
     };
     "/colocation/services/{id}/remote-hands": {
@@ -14247,7 +15668,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List your colocation orders
+         * @description >**Required Scope(s):** colocation:read
+         *
+         *     Your colocation orders, newest first, as the portal's My Colocation page
+         *     lists them. Each one names the service it became once we have fulfilled
+         *     it.
+         *
+         *     Narrow the list with `status`, `externalRef` or `endUser`. `externalRef`
+         *     matches the reference the order was placed with, or the one on the
+         *     service it became. A value outside its set or its form is `422`.
+         */
+        get: operations["list_colocation_orders"];
         put?: never;
         /**
          * Order colocation
@@ -14255,7 +15688,20 @@ export interface paths {
          *
          *     Orders rack space at a site, as the portal's Order Colocation page does.
          *     We record the order at once and assign the rack and rack units. The
-         *     service then appears on `GET /colocation/services`.
+         *     service then appears on `GET /colocation/services`, and the order's
+         *     `service` names it. Follow the order with `GET /colocation/orders/{id}`,
+         *     or by the `colocation.orderStatusChanged` event.
+         *
+         *     Give `externalRef` and `metadata` to keep your own reference on it. We
+         *     hold them on the order and set them on the service when we fulfil it.
+         *     A reference another of your colocation services holds, or another open
+         *     colocation order holds for its service, is a 422 before anything is
+         *     recorded.
+         *
+         *     Give `endUser` to note which of your end users the rack is for. It is a
+         *     label for your own records only. We do not bill the end user for it,
+         *     it is not shown in the end user's portal, and suspending or cutting off
+         *     the end user does not touch it.
          *
          *     An account that may not place orders is refused with `403 - forbidden`
          *     and the reason, as a data order is. That covers its credit, an
@@ -14263,6 +15709,33 @@ export interface paths {
          *     does not offer colocation answers `422` naming `siteId`.
          */
         post: operations["create_colocation_order"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/colocation/orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The colocation order's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a colocation order
+         * @description >**Required Scope(s):** colocation:read
+         *
+         *     One of your colocation orders, and where it is. `service` is null until
+         *     we fulfil the order, then names the service it became: read that on
+         *     `GET /colocation/services/{id}`. Another account's order answers `404`.
+         */
+        get: operations["get_colocation_order"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -14663,6 +16136,44 @@ export interface paths {
         patch: operations["patch_vpn_group"];
         trace?: never;
     };
+    "/vpn/groups/{id}/dedicated-ip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a Dedicated IP to a VPN Group
+         * @description Gives the group its own public egress address, the next free one we
+         *     hold, as the portal's Add Dedicated IP does. Its users' internet traffic
+         *     then leaves from that address. It is billed monthly from today at the
+         *     price the answer shows.
+         *
+         *     The answer is the group with its `dedicatedEgressIp`, and the monthly
+         *     price. A group that already has one answers `409`. So does an order when
+         *     no address is free just now. An account that may not order answers `403`
+         *     with the reason. That is an account your account manager has not enabled
+         *     for VPN, or one at its credit limit. If we can't add the address just
+         *     now, the call answers `503` and nothing changes.
+         */
+        post: operations["post_vpn_group_dedicated_ip"];
+        /**
+         * Release a VPN Group's Dedicated IP
+         * @description Releases the group's dedicated egress address, as the portal's Release
+         *     Dedicated IP does. Its monthly charge ends today, and its users' traffic
+         *     leaves from our shared address again. A group with none answers `409`.
+         *     If we can't release it just now, the call answers `503` and nothing
+         *     changes. The address and its charge stay until you try again.
+         */
+        delete: operations["delete_vpn_group_dedicated_ip"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vpn/users": {
         parameters: {
             query?: never;
@@ -14672,7 +16183,8 @@ export interface paths {
         };
         /**
          * List VPN Users
-         * @description Your VPN users, by name. Removed users are not listed.
+         * @description Your VPN users, by name. Removed users are not listed. Filter by
+         *     `externalRef` for the user holding your own reference.
          */
         get: operations["get_vpn_users"];
         put?: never;
@@ -14690,9 +16202,24 @@ export interface paths {
          *     retail price for VPN users, either a price or a markup. Until you set
          *     one, the call answers `422` on `endUser`, saying what to set.
          *
-         *     We issue the users in the background, so the answer is `202`. They
-         *     appear on `GET /vpn/users` as `provisioning` shortly after, and each
-         *     profile is ready to download a minute or so later (`profileReady`).
+         *     We issue the users in the background, so the answer is `202`. It gives
+         *     each user's `id` at once. The user appears under that id on `GET
+         *     /vpn/users/{id}` as `provisioning` shortly after, and its profile is
+         *     ready to download a minute or so later (`profileReady`). The
+         *     `vpn.userReady` event tells you when. Until the user is made, its id
+         *     reads as `404`.
+         *
+         *     If our staff suspend your account or the end user before the users are
+         *     made, the order is dropped. The users are never made and their ids stay
+         *     `404`. The `vpn.userOrderDropped` event names them, with your
+         *     `externalRef` and `metadata` and the reason. Their `externalRef`s are
+         *     free, so you can order again with them once the hold is lifted.
+         *
+         *     Send the users as `names`, or as `users` when each needs your own
+         *     `externalRef` and `metadata`. Send one or the other, not both. A
+         *     reference another of your VPN users holds is a `422`, and so is one
+         *     given to two users in the order. Nothing is ordered then. A retry after
+         *     a lost answer can find the users with `GET /vpn/users?externalRef=`.
          */
         post: operations["post_vpn_users"];
         delete?: never;
@@ -14716,7 +16243,7 @@ export interface paths {
          * Remove a VPN User
          * @description Revokes the user's certificate and stops its monthly charge, as the
          *     portal's Remove does. This cannot be undone. Order a new user to replace
-         *     it.
+         *     it. Its `externalRef` is let go, so a new user can take it at once.
          */
         delete: operations["delete_vpn_user"];
         options?: never;
@@ -14731,6 +16258,11 @@ export interface paths {
          *     A suspended user answers `409`. So does a move to an end user you bill
          *     while nothing prices a VPN user for them, such as a retail price or a
          *     markup.
+         *
+         *     It also sets your own `externalRef` and `metadata` on the user. A
+         *     suspended user can take them too, when the request changes nothing
+         *     else. A reference another of your VPN users holds is a `422`, and
+         *     nothing changes.
          */
         patch: operations["patch_vpn_user"];
         trace?: never;
@@ -14852,6 +16384,55 @@ export interface paths {
          *     Set `format=csv` for the Usage page's CSV of the same days.
          */
         get: operations["get_account_usage_daily_data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Usage and Charges per Service
+         * @description >**Required Scope(s):** billing:read
+         *
+         *     Returns each service's usage for a period, and our charge to you for it
+         *     without GST, one row per service, paged. Use it to bill your own
+         *     customers for usage: calls on a trunk or Residential Line, SMS on a
+         *     number, fax pages on a fax plan, and data on a data service. Every
+         *     trunk, Residential Line, fax plan and data service that was live in the
+         *     period has a row, with zeros when it had no usage. A number has a row
+         *     when it sent or received SMS.
+         *
+         *     `from` and `to` are days on your billing calendar with us, the time zone
+         *     your invoices are cut in (`timeZone`). A month's summary covers exactly
+         *     what that month's invoice charges. The period is at most 93 days.
+         *
+         *     The charges come from the records our invoices charge. Once a month is
+         *     invoiced, its rows' `invoicedChargeExGst` add up to the usage lines on
+         *     that month's invoice. SMS is the exception to the cent: it is billed as
+         *     one line for the whole account, so each number's charge is rounded on
+         *     its own.
+         *
+         *     **When a figure changes.** A call can be re-rated after you read its
+         *     month, before or after it is invoiced. The same request then returns a
+         *     different `totalChargeExGst` and a later `lastChangedAt`, and a re-rate
+         *     after invoicing shows in `correctionChargeExGst`. Store the total you
+         *     billed for each service and period. Ask again with `changedSince` set to
+         *     when you last read, and bill or credit the difference on each row that
+         *     comes back. `provisional` is `true` while a figure can still change
+         *     before it is invoiced.
+         *
+         *     A key limited to one end user cannot call this.
+         */
+        get: operations["get_usage_summary"];
         put?: never;
         post?: never;
         delete?: never;
@@ -16145,6 +17726,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandbox/sms/inbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive A Test SMS In The Sandbox
+         * @description >**Required Scope(s):** sms:send
+         *
+         *     **Sandbox only.** Call it on `https://api.checknetworks.dev`. Production
+         *     answers `404`.
+         *
+         *     Sends a test SMS to one of the mobile numbers your sandbox account holds,
+         *     as if someone had texted it. The message comes from one of the 30 numbers
+         *     ACMA lists for documentation, `61491570006` unless you name another in
+         *     `from`.
+         *
+         *     A few moments later it arrives on the number as a received message, as
+         *     a live one does. It follows the number's inbound delivery settings
+         *     (`PUT /numbers/{number}/sms-delivery`), shows in `GET /sms` with
+         *     `direction` `inbound`, and `sms.received` fires.
+         *
+         *     A number your sandbox account does not hold answers `404`, whoever
+         *     holds it.
+         *
+         *     A key for one end user can use only a mobile that end user holds, such
+         *     as the one their sandbox copy starts with. Any other number answers
+         *     `404`.
+         */
+        post: operations["sandbox_receive_sms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ping: {
@@ -16527,6 +18148,46 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    numberOrderCompleted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Number Order Completed
+         * @description Sent once when a number order placed with `POST /numbers` has allocated its numbers. It carries the order's `externalRef`, `metadata` and `endUser`, and the numbers it allocated.
+         */
+        post: operations["webhook_number_order_completed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    numberOrderFailed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Number Order Failed
+         * @description Sent once when a number order could not be allocated. Nothing it held is kept. It carries the `externalRef` the order was placed with, so you can match it to your own record, and `error` says why.
+         */
+        post: operations["webhook_number_order_failed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     ipndRecordRejected: {
         parameters: {
             query?: never;
@@ -16738,7 +18399,7 @@ export interface webhooks {
         put?: never;
         /**
          * Invoice Issued
-         * @description Sent when Check Networks issues an invoice to your account. `data` carries the invoice summary. Invoices you raise to your own retail customers do not send this.
+         * @description Sent when Check Networks issues an invoice to your account. `data` carries the invoice summary. A bill you issue to one of your own end users sends `endUser.invoice.issued` instead.
          */
         post: operations["webhook_invoice_issued"];
         delete?: never;
@@ -16885,6 +18546,26 @@ export interface webhooks {
          * @description Sent when we issue a credit note against one of your invoices, including one that decides a dispute in your favour.
          */
         post: operations["webhook_credit_note_issued"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    chargeRaised: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Charge Raised
+         * @description Sent when a one-off charge is raised on your account, such as an early termination, a port fee or a charge on a ticket, before any invoice carries it. `data` is the charge as `GET /account/charges/{chargeId}` reads it. A product's setup fee is worked out when the invoice is built, so it sends no event: it is on `GET /account/charges` from the day the service starts.
+         */
+        post: operations["webhook_charge_raised"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17168,7 +18849,9 @@ export interface webhooks {
          *
          *     Draft orders do not emit: they are not visible on `/data/orders` and have no order id to correlate against, so the first event for an order is the one where it becomes `InProgress`. The exception is an order waiting for your appointment or port (`order.appointmentRequired`, `order.ntdFull`): it is public under its PND, so if it is cancelled after 7 days unanswered, this event names that PND, with the reason. An order held for later (`order.delayed`) is public under its PND too: cancelling it sends this event naming the PND, `to: Failed`, with the reason.
          *
-         *     Number ports (`orderType: numberPort`) are the exception to one event per status: a port sends this event on **every** step it takes, and again when its cutover moves, as our emails tell you. `step` is the port's real state (as `GET /ports/{reference}` reads it), `waitingOn` who it waits on, `scheduledFor` the booked cutover and `statusReason` why it stopped. A step that waits on you also sends `port.actionRequired`.
+         *     Number ports (`orderType: numberPort`) are the exception to one event per status: a port sends this event on **every** step it takes, and again when its cutover moves, as our emails tell you. `step` is the port's real state (as `GET /ports/{reference}` reads it), `waitingOn` who it waits on, `scheduledFor` the booked cutover and `statusReason` why it stopped. A step that waits on you also sends `port.actionRequired`. Both carry the port's `externalRef`, `metadata` and `endUser`, and the `trunk` it is for, so an endpoint filtered to that trunk or end user receives them.
+         *
+         *     Enterprise Ethernet orders (`orderType: enterpriseEthernet`) send this event on every step too: when you place one, when our staff accept, reject or place it with the carrier, at each carrier step, and when it completes or is cancelled. `enterpriseEthernetStep` is the step, `quoteId` the quote it was placed on, and `externalRef` your own reference. Read the order with `GET /nbn/enterprise-ethernet/orders/{orderId}`.
          */
         post: operations["webhook_order_status_changed"];
         delete?: never;
@@ -17263,6 +18946,26 @@ export interface webhooks {
          * @description Sent when a number port arrives at a step only you can move: today, a mobile port-in waiting for the verification code its number's holder was sent (`action: enterVerificationCode`). Confirm it with `POST /ports/{reference}/confirm`, or send a fresh code with `POST /ports/{reference}/verification-code` once it lapses. The same step also arrives as `order.statusChanged`.
          */
         post: operations["webhook_port_action_required"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    portTestRoutingStarted: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Port Test Routing Started
+         * @description Sent once when a scheduled port's numbers start routing to your trunk on our network, ahead of the cutover, so you can test your PBX. That is at the port's `testFrom`: 24 hours before the cutover unless you set another time with `PATCH /ports/{reference}`. Calls from our network reach you from then. Calls from other networks reach you once the numbers move at the cutover, and billing starts at the cutover.
+         */
+        post: operations["webhook_port_test_routing_started"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17427,6 +19130,46 @@ export interface webhooks {
          * @description Sent once when an ONT upgrade on one of your Opticomm data services ends: `data.succeeded` says whether the ONT was upgraded, and `data.speedChangeSubmitted` whether the change to the speed asked for (`data.targetSku`) was submitted after it. A submitted change then follows as any speed change does. The same outcome is emailed to your users who have the ONT upgrade notice on.
          */
         post: operations["webhook_ont_upgrade_completed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    colocationOrderStatusChanged: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Colocation Order Status Changed
+         * @description Sent when you place a colocation order (`submitted`), when we assign its rack space and create the service (`fulfilled`, with `data.service`), and when it is cancelled. Read the order by `data.orderId` on `GET /colocation/orders/{id}`. The service then sends the `service.*` events as it goes live.
+         */
+        post: operations["webhook_colocation_order_status_changed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    colocationCancellationRequested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Colocation Cancellation Requested
+         * @description Sent once when a cancellation of one of your colocation services is asked for, on the portal or with `DELETE /colocation/services/{id}`, with the early termination charge quoted that day. The service stays live and billed until we decommission it, which sends `service.disconnected`.
+         */
+        post: operations["webhook_colocation_cancellation_requested"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17679,6 +19422,26 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    transitOrderStatusChanged: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * IP Transit Order Status Changed
+         * @description Sent when an IP transit order is placed (`placed`, with a null `previousStatus`), and at each step of its build after that, whoever placed it: `validating`, `staging`, `awaiting_connection` once our side is set up (with `data.serviceNumber`), `connected`, `completed`, and `exception` or `cancelled`. Read the order by `data.orderId` on `GET /transit/orders/{orderId}`. The service then sends the `service.*` events: `service.provisioned` as it goes live.
+         */
+        post: operations["webhook_transit_order_status_changed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     transitBlackholePlaced: {
         parameters: {
             query?: never;
@@ -17689,8 +19452,8 @@ export interface webhooks {
         get?: never;
         put?: never;
         /**
-         * Blackhole Placed (Not Available Yet)
-         * @description **Not available yet:** IP transit is not offered by API yet, so this event cannot be subscribed to and is not sent until it is. Sent when an address on one of your IP transit services is blackholed, by you or by Check Networks (`data.placedBy`). Traffic to the address is dropped at our border from then on.
+         * Blackhole Placed
+         * @description Sent when an address on one of your IP transit services is blackholed, by you or by Check Networks (`data.placedBy`). Traffic to the address is dropped at our border from then on.
          */
         post: operations["webhook_transit_blackhole_placed"];
         delete?: never;
@@ -17709,8 +19472,8 @@ export interface webhooks {
         get?: never;
         put?: never;
         /**
-         * Blackhole Released (Not Available Yet)
-         * @description **Not available yet:** IP transit is not offered by API yet, so this event cannot be subscribed to and is not sent until it is. Sent when a blackhole is released before its expiry, by you or by Check Networks. Traffic to the address resumes.
+         * Blackhole Released
+         * @description Sent when a blackhole is released before its expiry, by you or by Check Networks. Traffic to the address resumes.
          */
         post: operations["webhook_transit_blackhole_released"];
         delete?: never;
@@ -17729,8 +19492,8 @@ export interface webhooks {
         get?: never;
         put?: never;
         /**
-         * Blackhole Expired (Not Available Yet)
-         * @description **Not available yet:** IP transit is not offered by API yet, so this event cannot be subscribed to and is not sent until it is. Sent when a blackhole reaches its expiry and lifts by itself, within 15 minutes of `data.expiresAt`. Traffic to the address resumes; place it again if the attack is still running.
+         * Blackhole Expired
+         * @description Sent when a blackhole reaches its expiry and lifts by itself, within 15 minutes of `data.expiresAt`. Traffic to the address resumes; place it again if the attack is still running.
          */
         post: operations["webhook_transit_blackhole_expired"];
         delete?: never;
@@ -17773,6 +19536,26 @@ export interface webhooks {
          * @description Sent when you issue a credit note on one of your bills to an end user, including one that decides the end user's dispute in their favour. `data.endUser` names the end user by its number. Only for an account that bills its end users.
          */
         post: operations["webhook_end_user_credit_note_issued"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    endUserInvoiceIssued: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End User Invoice Issued
+         * @description Sent when one of your bills to an end user is issued: by your end-user bill run, as a final bill, or when you release a bill held for your approval. A held bill sends nothing until it is released. `data.endUser` names the end user by its number, and `data.endUserExternalRef` is your own reference for them. Only for an account that bills its end users.
+         */
+        post: operations["webhook_end_user_invoice_issued"];
         delete?: never;
         options?: never;
         head?: never;
@@ -17879,6 +19662,46 @@ export interface webhooks {
         patch?: never;
         trace?: never;
     };
+    smsSenderApproved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SMS Sender Approved
+         * @description Sent once when our team approves a sender you asked for with `POST /sms/senders` or in the portal. `data.id` is the request's id. The sender can be used with `POST /sms` from then on. A number you hold with us is approved without a request, and sends nothing.
+         */
+        post: operations["webhook_sms_sender_approved"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    smsSenderDeclined: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * SMS Sender Declined
+         * @description Sent once when our team declines a sender you asked for, with the reason they give you (`data.reason`). Ask again for the same sender once you have dealt with it.
+         */
+        post: operations["webhook_sms_sender_declined"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     faxReceived: {
         parameters: {
             query?: never;
@@ -17933,6 +19756,46 @@ export interface webhooks {
          * @description Sent once when a fax from one of your fax plans has failed for good, with the reason. A busy line or no answer is retried first, and sends nothing until the last try fails.
          */
         post: operations["webhook_fax_failed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    faxPlanOpened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fax Plan Opened
+         * @description Sent once when a fax plan opens, whether you opened it in the portal, with `POST /fax/plans`, or our staff opened it for you. It carries your `externalRef` and `metadata` when you set them as you opened it. Only your own endpoints get it: an endpoint an end user made does not.
+         */
+        post: operations["webhook_fax_plan_opened"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    faxPlanClosed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fax Plan Closed
+         * @description Sent once when a fax plan closes, however it was closed, with the numbers it held just before. Closing a plan that is already closed sends nothing. Only your own endpoints get it: an endpoint an end user made does not.
+         */
+        post: operations["webhook_fax_plan_closed"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18093,6 +19956,77 @@ export interface webhooks {
          * @description Sent when a person you handed one step to by a one-use link passed the email code and did the step: confirmed a mobile port, or booked an install appointment. Sent once per link.
          */
         post: operations["webhook_delegation_used"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    vpnUserReady: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * VPN User Ready
+         * @description Sent when a VPN user's profile is ready to download and the user is active: `GET /vpn/users/{id}/profile` gives a link now. Sent once for each new profile: when the user is first issued, and again when it is restored after a suspension or its profile is reissued. A suspended user never sends it.
+         */
+        post: operations["webhook_vpn_user_ready"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    vpnUserRemoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * VPN User Removed
+         * @description Sent once when a VPN user is removed, by you through the API or the portal, or by our staff. Its certificate is revoked and its monthly charge ends. Its `externalRef` is let go, so another user can take it.
+         */
+        post: operations["webhook_vpn_user_removed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    vpnUserOrderDropped: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * VPN User Order Dropped
+         * @description Sent once when a `POST /vpn/users` order that answered `202` is
+         *     dropped before its users are made. This happens when our staff
+         *     suspend your account, or the end user the users are for, between
+         *     the order and its issue. The users in `data.users` are never made:
+         *     their ids read `404` for good, they get no profile, and they are not
+         *     charged.
+         *
+         *     On receiving it, forget the ids and mark the users not ordered in
+         *     your own system. Their `externalRef`s are free again. To order them
+         *     again, ask us to lift the hold (`message` says what it is), then send
+         *     a new `POST /vpn/users` with the same `externalRef`s. The new order
+         *     answers new ids.
+         */
+        post: operations["webhook_vpn_user_order_dropped"];
         delete?: never;
         options?: never;
         head?: never;
@@ -18597,12 +20531,12 @@ export interface components {
             /** @example AUD */
             currency?: string;
             /**
-             * @description The kind of service the line bills. Null for an account-level line or a service the API does not read.
+             * @description The kind of service the line bills. Null for an account-level line or a service the API does not read. New values may be added.
              * @enum {string|null}
              */
-            serviceType?: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | null;
+            serviceType?: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port" | null;
             /**
-             * @description The service, named as its own routes name it. For a data service that is the `{ref}` in `GET /data/services/{ref}`. For a trunk it is the SIP username. For a fax plan or VPN user it is the id. For a transit service it is the number. Null for an account-level line.
+             * @description The service, named as its own routes name it. For a data service that is the `{ref}` in `GET /data/services/{ref}`. For a trunk or a residential line it is the SIP username. For a fax plan, VPN user, VPN group or colocation service it is the id. For a transit service it is the number. For a number it is the number, and for a port the port's reference. Null for an account-level line.
              * @example AVC000123456789
              */
             serviceRef?: string | null;
@@ -18660,6 +20594,18 @@ export interface components {
             detailTotal?: number;
             /** @description Where to page every row when there are more than `detail` carries. Null otherwise. */
             detailHref?: string | null;
+            /**
+             * @description For a line that bills a one-off charge, the charge's `type`, as `GET /account/charges` gives it. Null for a line that bills a period, usage or a promotion's saving.
+             * @enum {string|null}
+             */
+            chargeType?: "setup" | "early_termination" | "port" | "appointment" | "missed_appointment" | "ticket" | "dishonour" | "correction" | "late_usage" | "adjustment" | "other" | null;
+            /**
+             * Format: uuid
+             * @description For a line that bills a one-off charge, the charge's `id`, the same as `GET /account/charges` and `charge.raised` gave before it was invoiced.
+             */
+            chargeId?: string | null;
+            /** @description The reference you set on the line's service, if any. */
+            externalRef?: string | null;
         };
         /** @description One section of an issued invoice. It holds an invoice group's lines and subtotal, as the group stood when we built the invoice. Lines in no group are the Other section, with a null `groupId`. Money is in dollars. The subtotal comes as ex GST, GST and inc GST. */
         InvoiceGroupSection: {
@@ -18757,39 +20703,77 @@ export interface components {
             /** @description Our receipt for this payment as a PDF (Get Payment Receipt). */
             receiptHref?: string;
         };
-        /** @description One product at the price you pay us, as the portal's Pricing page shows it, with any volume tiers and the tier your current quantity sits in. */
+        /**
+         * @description One product at the price you pay us, as the portal's Pricing page shows it, with any volume tiers and the tier your current quantity sits in. Each row also says what the product is (`family`), how it is charged (`billingInterval`, `chargedPer`, `termMonths`) and how to order it (`order`), so you can build your own product list from it.
+         *
+         *     Two kinds of row have no price, and every money field on them is null. A price-on-application product we have not priced for you yet has `priceOnApplication` true: ask us for a quote. The PAYG SIP trunk is priced per call, by destination: `GET /account/pricing/call-rates` lists those rates.
+         */
         PricingItem: {
             /** @description The Friendly/Display Name of the Product/Service */
             displayName?: string;
+            /**
+             * @description The product's code. Each plan `GET /data/sq/{locId}` lists in `availablePlans`, and each Residential Line, SIP trunk, fax plan, number, data service, VPN user and colocation service, names the product it sells as by the same `productSku`, so join on it to find your price. It does not change when the product is renamed.
+             * @example NBN_ONNET_TC4_BUNDLE_50_20
+             */
+            productSku?: string;
+            /**
+             * @description What kind of product this is. Group your product list by it: unlike the range a row is listed under, it is a fixed list. `number_porting` is a fee to port numbers in, or for a failed or reversed port. `fee` is any other one-off fee, such as a number's setup fee or an activation. `calls` is call usage. `software` is a licence, or its hosting. `addon` is an extra added to a service, such as a static IP address or an enhanced SLA. `other` is a product that fits none of these.
+             * @example nbn
+             * @enum {string}
+             */
+            family?: "nbn" | "opticomm" | "enterprise_ethernet" | "ethernet_access" | "sip_trunk" | "residential_line" | "number" | "number_porting" | "fax" | "sms" | "calls" | "vpn" | "colocation" | "hosted_pbx" | "software" | "addon" | "fee" | "other";
             /**
              * @deprecated
              * @description The upfront price without GST. Deprecated: read `setupExGst`.
              * @example 99.00
              */
-            setup?: string;
-            /** @example 99.00 */
-            setupExGst?: string;
+            setup?: string | null;
+            /**
+             * @description The upfront price without GST. Null on a row with no price.
+             * @example 99.00
+             */
+            setupExGst?: string | null;
             /** @example 9.90 */
-            setupGst?: string;
+            setupGst?: string | null;
             /** @example 108.90 */
-            setupIncGst?: string;
+            setupIncGst?: string | null;
             /**
              * @deprecated
              * @description The recurring price without GST. Deprecated: read `rateExGst`.
              * @example 49.95
              */
-            rate?: string;
+            rate?: string | null;
             /**
-             * @description The recurring price without GST. On a tiered product, the first tier's price; `tiers` has the rest.
+             * @description The price without GST, charged as `billingInterval` says. On a tiered product, the first tier's price; `tiers` has the rest. Null on a row with no price.
              * @example 49.95
              */
-            rateExGst?: string;
+            rateExGst?: string | null;
             /** @example 5.00 */
-            rateGst?: string;
+            rateGst?: string | null;
             /** @example 54.95 */
-            rateIncGst?: string;
-            /** @description The Billing Interval/Period for the Product/Service */
+            rateIncGst?: string | null;
+            /**
+             * @deprecated
+             * @description How often the price is charged, as display text: Annual, Monthly, Once, Per Minute, Per SMS, Per Page or Per Unit. Deprecated: read `billingInterval`.
+             */
             increment?: string;
+            /**
+             * @description How often, or per what, the price is charged. `monthly` and `annual` are recurring, `once` is a one-off fee, and the rest are usage.
+             * @example monthly
+             * @enum {string}
+             */
+            billingInterval?: "monthly" | "annual" | "once" | "per_minute" | "per_message" | "per_page" | "per_unit";
+            /**
+             * @description What a recurring price is multiplied by on your bill. `service` is each one you order: a service, plan, line, rack allocation, licence or add-on. `number` is each number held, as number hosting and the fax service charge. `channel` is each channel on an Ultimate SIP trunk. `seat` is each user, as a VPN user. Null for usage and one-off products, and for a recurring product charged by a reading or in a unit of its own, such as IP transit per Mbps.
+             * @example service
+             * @enum {string|null}
+             */
+            chargedPer?: "service" | "number" | "channel" | "seat" | null;
+            /**
+             * @description The minimum contract term in months, or null when the product has none.
+             * @example 36
+             */
+            termMonths?: number | null;
             /** @example AUD */
             currency?: string;
             /** @description Volume tiers, lowest first. Empty for a flat price. */
@@ -18806,6 +20790,38 @@ export interface components {
             heldQuantity?: number | null;
             /** @description The tier `heldQuantity` sits in, counting from 1; null for a flat price. */
             currentTier?: number | null;
+            /** @description True when we price the product per account and have not priced it for you yet, such as a full rack: every money field is null, and we quote it when you ask. False on every other row, the PAYG SIP trunk's included. */
+            priceOnApplication?: boolean;
+            /** @description How to order the product by API, or null when it cannot be: Enterprise Ethernet, Ethernet Access, licences, add-ons and fees are ordered through us, and some number types are ordered through your account manager. Send `method` to `path` with every field of `body` as it is, plus the call's own fields, which its reference lists. The call may still refuse the order, as it would any other. */
+            order?: {
+                /** @enum {string} */
+                method: "POST";
+                /**
+                 * @description The call, as the reference names it. A `{id}` in it is the object the order is for, such as the VPN group a dedicated IP is added to.
+                 * @example /trunks
+                 */
+                path: string;
+                /**
+                 * @description The request fields that choose this product on the call, with their values. Empty when the call orders one product only, or when `selectBy` says how to choose it.
+                 * @example {
+                 *       "type": "ultimate"
+                 *     }
+                 */
+                body: {
+                    [key: string]: string;
+                };
+                /**
+                 * @description The request field that says how many to order, or null when one call orders one: `channels` on an Ultimate trunk, `names` (one VPN user for each name) and `blockSize` for geographic numbers, which takes 1, 10 or 100.
+                 * @example channels
+                 */
+                quantityField: string | null;
+                /**
+                 * @description `qualification` on an NBN or Opticomm plan, which you choose for each address: qualify it with `GET /data/sq/{locId}`, take the `availablePlans` entry whose `productSku` is this row's, and send that entry's `sku` as `bandwidthProductSku` to `POST /data/orders` with the `locId`. A plan the address does not list cannot be ordered there. Null on every other row.
+                 * @example null
+                 * @enum {string|null}
+                 */
+                selectBy: "qualification" | null;
+            } | null;
         };
         /** @description A staff login on your wholesale account. */
         AccountUser: {
@@ -18839,6 +20855,105 @@ export interface components {
              */
             updatedAt: string | null;
         };
+        /** @description What holds a tag on your interconnect: one of your data services handed off on it, or a site of one of your private networks. */
+        InterconnectTagHolder: {
+            /**
+             * @description A data service, or a private network site.
+             * @enum {string}
+             */
+            type: "service" | "networkSite";
+            /** @description The service's product reference, as `GET /data/services/{ref}` takes it, or the network site's id. */
+            id?: string | null;
+            /** @description The service's own link. Null for a network site. */
+            href?: string | null;
+            /** @description The carrier's service reference (AVC), for a service. */
+            serviceId?: string | null;
+            /** @description The private network the site belongs to, for a network site. */
+            networkId?: string | null;
+            /** @description That private network's name, for a network site. */
+            networkName?: string | null;
+        };
+        /** @description One of your interconnects: your own port on our switch, where layer 2 handoff services and private network sites are handed to you. */
+        Interconnect: {
+            /**
+             * Format: uuid
+             * @description The interconnect, as `interconnectRef` on `GET /data/layer2/destinations` and `handoff` on `POST /data/provisioning/layer2` name it.
+             */
+            id: string;
+            /** @description This interconnect's own link. */
+            href?: string;
+            /**
+             * @description `commissioning` until we have set the port up, `active` once services can be ordered on it, `disabled` once it is closed.
+             * @enum {string}
+             */
+            status: "commissioning" | "active" | "disabled";
+            /**
+             * @description `single`: one tag per service on the port. `per_poi`: one tag per POI, with the carrier's own tag for each service inside it.
+             * @enum {string}
+             */
+            mode: "single" | "per_poi";
+            /** @description The network site (data centre region) the port is at, such as `qld`. Null until the port's switch is recorded, or when the site cannot be read at the time of the request; the rest of the interconnect is still returned. */
+            site?: string | null;
+            /**
+             * @description The port's own state, read from our switch every minute. It is `waiting_for_link` until the port is first up, then `up`, or `down` if it drops.
+             * @enum {string}
+             */
+            portState: "waiting_for_link" | "up" | "down";
+            /** @description The system name your device on the port sends over LLDP, while the port is up. Null otherwise. */
+            lldpNeighbour?: string | null;
+            /** @description The port size you bought, in Mbps. Null until it is recorded. */
+            contractedMbps?: number | null;
+            /** @description The tags the port reserves: on a `per_poi` interconnect, each POI's tag, lowest first. No service or network site can take one. Empty on a `single` interconnect. */
+            reservedTags: {
+                /** @description The POI's tag on the port. */
+                tag: number;
+                poi: {
+                    /** @description The Point of Interconnect code. */
+                    code?: string | null;
+                    /** @description The Point of Interconnect name. */
+                    name?: string | null;
+                };
+            }[];
+            /** @description The tags in use on the port, lowest first, each with the service or private network site that holds it. A suspended service keeps its tag. */
+            tagsInUse: {
+                tag: number;
+                heldBy: components["schemas"]["InterconnectTagHolder"];
+            }[];
+            /** @description The tags your pending orders have chosen on the port, or were given when you provisioned them, and that are not yet built, lowest first. A tag check on one of these warns, naming the order. */
+            pendingTags: {
+                tag: number;
+                /** @description The order, by its PND reference or the carrier's order number. */
+                orderId: string;
+            }[];
+        };
+        /** @description Whether a tag can be used on your interconnect. It is the same check we make when you provision a layer 2 order with a `cTag` and when a private network site takes a tag on the port, so the answer here is the answer you get then. */
+        InterconnectTagCheck: {
+            /** @description The tag checked. */
+            tag: number;
+            /** @description Whether the tag can be used. False when `reason` is set. */
+            available: boolean;
+            /**
+             * @description Why the tag is refused: `outOfRange` outside 2 to 4094, `reserved` when it is a POI's tag on the port, `inUse` when a service or a private network site holds it. Null when it is available.
+             * @enum {string|null}
+             */
+            reason?: "outOfRange" | "reserved" | "inUse" | null;
+            /** @description The reason as a sentence, naming what holds the tag. Null when it is available. */
+            message?: string | null;
+            /** @description The POI the tag is reserved for, when `reason` is `reserved`. */
+            reservedFor?: {
+                code?: string | null;
+                name?: string | null;
+            } | null;
+            /** @description What holds the tag, when `reason` is `inUse`. */
+            heldBy?: components["schemas"]["InterconnectTagHolder"] | null;
+            /** @description One for each of your pending orders that has already chosen this tag on the port. The tag is still available: the service built first keeps it, and the other is refused when it is built. */
+            warnings: {
+                /** @description The order, by its PND reference or the carrier's order number. */
+                orderId: string;
+                /** @description The warning as a sentence, naming the order. */
+                message: string;
+            }[];
+        };
         /** @description A Layer 2 link destination. It is one of your active customer-interconnect outer VLANs (S-Tags), where we can hand a Layer 2 service off to you. */
         Layer2Destination: {
             /** @description The customer interconnect this destination belongs to. */
@@ -18868,7 +20983,7 @@ export interface components {
          */
         SuspensionTakesEffect: "within 15 minutes" | "within 1 business day" | null;
         /**
-         * @description Your own reference for this object, such as your customer or job id. It saves you keeping a map from our ids to yours. It can be up to 64 letters, digits, `_`, `.` or `-`. It is unique on your account for each kind of object. Two trunks cannot share one, but a trunk and a ticket can. The list's `externalRef` filter matches it exactly. Set it on create or with PATCH. Send null to clear it. Null when none is set.
+         * @description Your own reference for this object, such as your customer or job id. It saves you keeping a map from our ids to yours. It can be up to 64 letters, digits, `_`, `.` or `-`. It is unique on your account for each kind of object. Two trunks cannot share one, but a trunk and a ticket can, and so can a trunk and a VPN user. Trunks and residential lines count as one kind, so a trunk and a line cannot share one either. A port in takes one too, kept for the port. The list's `externalRef` filter matches it exactly. Set it on create or with PATCH, on create only for a port in, or on an SMS sender request when you ask for the sender. Send null to clear it. Null when none is set.
          * @example CUST-1042
          */
         ExternalRef: string | null;
@@ -18961,6 +21076,11 @@ export interface components {
                 /** @example NBN 100/40 */
                 name: string | null;
             } | null;
+            /**
+             * @description The product you are billed for, the `sku` of `plan` once the service has one. Your price for it is the row with this `productSku` on `GET /account/pricing`. Null before the service has a plan.
+             * @example NBN_ONNET_TC4_BUNDLE_100_40
+             */
+            productSku?: string | null;
             /**
              * @description Your own reference for the service.
              * @example CUST-0042
@@ -19747,10 +21867,41 @@ export interface components {
                 status?: "Pending" | "Complete";
                 /** @description Layer 2 only. The interconnect in use, or the string `accountDefault` when we used your default destination for the POI. */
                 handoff?: string | null;
+                /** @description Layer 2 only. One sentence for each of your other pending orders that has chosen the same `cTag` on this interconnect, naming the order. The tag is still accepted: the service built first keeps it, and the other is refused when it is built. Empty otherwise. The same warning comes from `GET /data/interconnects/{interconnectId}/tags/{tag}` before you provision. */
+                warnings?: string[];
             };
+        };
+        /** @description Whether you can suspend or resume the service, and the suspension on it now. You can suspend a service only where Check Networks runs its sign-in. On any other service `offered` is false and `notOfferedReason` says why. */
+        DataServiceSuspension: {
+            /** @description Whether `POST /data/services/{ref}/suspend` would suspend the service now. */
+            offered: boolean;
+            /**
+             * @description Why a suspend is not offered, in words you can show your customer. Null when it is offered.
+             * @example This service does not sign in through Check Networks, so it cannot be suspended. Disconnect it if it needs to stop.
+             */
+            notOfferedReason: string | null;
+            /** @description Whether a suspension you or Check Networks placed is on the service. A service suspended only for an unpaid account reads false here, and its `status` is Suspended. */
+            suspended: boolean;
+            /**
+             * @description Who placed the suspension. Only Check Networks can lift one it placed. Null when there is none.
+             * @enum {string|null}
+             */
+            suspendedBy: "you" | "checkNetworks" | null;
+            /** Format: date-time */
+            suspendedAt: string | null;
+            /** @description The reason you gave. Null for a suspension Check Networks placed, and when there is none. */
+            suspendReason: string | null;
+            /** @description Whether `POST /data/services/{ref}/resume` would lift the suspension now. */
+            canResume: boolean;
+            /**
+             * @description How soon a suspend or a resume reaches the end user's connection.
+             * @example within 15 minutes
+             */
+            takesEffect: string;
         };
         /** @description One of your data services, with its live status. */
         DataServiceDetail: components["schemas"]["DataService"] & {
+            suspension: components["schemas"]["DataServiceSuspension"];
             /** @description The service's contract term, as the portal's Contract Term card shows it. It says when the term ends, and what disconnecting today would charge, with the plan's and every add-on's charge together. Null for a service with no term. For another cease date, use `GET /data/services/{ref}/disconnect-quote`. */
             contract: {
                 /**
@@ -20008,6 +22159,22 @@ export interface components {
             requestedAt: string | null;
             /** Format: date-time */
             completedAt: string | null;
+        };
+        /** @description The service after a suspend or a resume. */
+        DataServiceSuspensionResult: {
+            result: {
+                /**
+                 * @description The service's product reference.
+                 * @example PRI000123456789
+                 */
+                id: string;
+                /**
+                 * @description Where the service is up to. A resumed service still suspended for an unpaid account reads Suspended.
+                 * @enum {string}
+                 */
+                status: "Live" | "Suspended" | "Cancelled";
+                suspension: components["schemas"]["DataServiceSuspension"];
+            };
         };
         /** @description One health report on a data service, in the same shape on every network. `overall` is the result the portal's service page shows. */
         DataServiceHealthReport: {
@@ -20293,7 +22460,7 @@ export interface components {
             primaryAccessTech?: string | null;
             /** @description NBN only. The alternative technology the carrier plans for the premises, where reported. An example is Fibre at an upgrade-programme FTTN or FTTC premises. */
             alternativeTech?: string | null;
-            /** @description True when the premises is FTTN or FTTC with Fibre as the alternative technology, and the carrier confirms Fibre Uplift eligibility. The full uplift document is at `/nbn/service_qualification/fibre_uplift`. */
+            /** @description True when the premises is FTTN, FTTB or FTTC with Fibre as the alternative technology, and the carrier confirms Fibre Uplift eligibility. The full uplift document is at `/nbn/service_qualification/fibre_uplift`. */
             upliftAvailable?: boolean;
             /** @description True when every port or copper pair at the premises is in use and the carrier will install another device or pair for a further service. On NBN, order a connect with `ntdId` (or `copperPairId`) set to `NEW` and a Standard Install appointment. On Opticomm, order a connect that names no OTD, with an Additional Install appointment. The subsequent installation charge applies. */
             additionalInstallAvailable?: boolean;
@@ -20338,10 +22505,28 @@ export interface components {
             } | null;
             /** @description The bandwidth products the carrier sells at the premises. These are the SKUs the order endpoints accept. Empty when the lookup is unavailable. */
             availablePlans: {
-                /** @example NBN-BW-TC4-L2-100_20-FTP */
+                /**
+                 * @description The plan's SKU. Send it as `bandwidthProductSku` on an order.
+                 * @example NBN-BW-TC4-L2-100_20-FTP
+                 */
                 sku: string;
                 /** @example 100/20 Mbps */
                 name: string;
+                /**
+                 * @description The plan's advertised download speed in Mbps, from the product it sells as. Null when `productSku` is null.
+                 * @example 100
+                 */
+                downloadMbps: number | null;
+                /**
+                 * @description The plan's advertised upload speed in Mbps, from the product it sells as. Null when `productSku` is null.
+                 * @example 20
+                 */
+                uploadMbps: number | null;
+                /**
+                 * @description The product the plan sells as. Your price for it is the row with this `productSku` on `GET /account/pricing`. Null for a plan we have not yet linked to a product.
+                 * @example NBN_ONNET_RES_HOME_FAST
+                 */
+                productSku: string | null;
             }[];
             /** @description The same premises on the other network, where both NBN and Opticomm serve it. It is that network's qualification exactly as `/data/sq/{locId}` answers for its own ID, without an `otherNetwork` of its own. Null when the premises is on one network only, when that network does not answer, or on a transfer check (`serviceRef`), which covers the network you asked about only. Order on whichever network is serviceable with the plan you want. */
             otherNetwork?: components["schemas"]["DataServiceQualification"] | null;
@@ -21003,6 +23188,147 @@ export interface components {
             /** @description When the query was received */
             queryDateTime?: string;
             testTypes?: string[];
+        };
+        /** @description An NBN Enterprise Ethernet order, placed on one of your in-date quotes. Our staff accept it and place it with the carrier; from then on `carrier` holds what the carrier tells us, read every fifteen minutes. When the carrier completes it, the service is made for `endUser` and billing starts on the product it was priced on, for `term` months. */
+        EnterpriseEthernetOrder: {
+            /**
+             * Format: uuid
+             * @description The order's id, as `orderId` on `order.statusChanged`.
+             */
+            id: string;
+            /**
+             * @description The published status, in the words `order.statusChanged` uses.
+             * @enum {string}
+             */
+            status: "InProgress" | "Completed" | "Failed";
+            /**
+             * @description Where the order is: `submitted` (waiting for our staff), `accepted`, `placed` (with the carrier), `complete`, `rejected` or `cancelled`.
+             * @enum {string}
+             */
+            state: "submitted" | "accepted" | "placed" | "complete" | "rejected" | "cancelled";
+            /**
+             * @description The latest step, ours or the carrier's.
+             * @enum {string}
+             */
+            enterpriseEthernetStep: "submitted" | "accepted" | "rejected" | "placed" | "carrierAcknowledged" | "carrierAccepted" | "scheduled" | "siteSurveyScheduled" | "siteSurveyCompleted" | "appointmentScheduled" | "constructionStarted" | "serviceTestCompleted" | "rescheduled" | "completed" | "cancelled";
+            /** @description Why it was rejected or cancelled. Null otherwise. */
+            statusReason: string | null;
+            /** @example EEQ-0003442570 */
+            quoteId: string;
+            /** @example LOC000123456789 */
+            locationId: string;
+            address: string | null;
+            /**
+             * @description The business end user the service is for, by number.
+             * @example 100042
+             */
+            endUser: string | null;
+            endUserName?: string | null;
+            /** @enum {string} */
+            classOfService: "Low" | "High";
+            /**
+             * @description In Mbps.
+             * @enum {integer}
+             */
+            bandwidth: 250 | 500 | 1000;
+            /**
+             * @description The contract term, in months.
+             * @enum {integer}
+             */
+            term: 24 | 36;
+            /**
+             * @description The catalogue product the order was priced on, and bills on.
+             * @example NBN_EE_LOW_R1_R3_500_36M_CBD
+             */
+            productSku: string | null;
+            /** @description The monthly price the order was placed at, ex GST. */
+            price: {
+                /** @enum {string} */
+                currency: "AUD";
+                /** @example 1250.00 */
+                monthlyExGst: string;
+            } | null;
+            /** @enum {string} */
+            restorationSla: "Standard - 12 (Business Hours)" | "Premium - 12 (24/7)" | "Premium - 8 (24/7)" | "Premium - 4 (24/7)";
+            /** @enum {string} */
+            mounting: "Rack" | "Wall";
+            /** @enum {string} */
+            powerSupply1: "AC (240V)" | "DC (-48V)";
+            /**
+             * @description Null when no second supply is needed.
+             * @enum {string|null}
+             */
+            powerSupply2: "AC (240V)" | "DC (-48V)" | null;
+            /** @enum {string} */
+            interfaceType: "1000Base-T (Copper)" | "1000Base-LX (Fibre)" | "10GBase-LR (Fibre)";
+            siteContact: {
+                name: string;
+                /** Format: email */
+                email: string;
+                phone: string;
+            };
+            siteAccess: {
+                inductionRequired: boolean;
+                securityClearance: boolean;
+                heritageSite: boolean;
+                /** @description The trading name at the premises. */
+                tradingName: string | null;
+                /** @description Access notes for the installer. */
+                notes: string | null;
+            };
+            /** @description Your own reference for the order. */
+            orderReference: string | null;
+            notes: string | null;
+            /** @description Your own reference. Until the service is live, the one the order was placed with. After, the service's. Null when none is set. */
+            externalRef: components["schemas"]["ExternalRef"];
+            /** @description Your own metadata, held on the order and then on the service, as `externalRef` is. */
+            metadata: components["schemas"]["Metadata"];
+            /** @description What the carrier tells us about the order once we have placed it. */
+            carrier: {
+                /** Format: date */
+                committedDeliveryDate: string | null;
+                /**
+                 * Format: date
+                 * @description Set when the carrier has moved the delivery date.
+                 */
+                revisedDeliveryDate: string | null;
+                /**
+                 * Format: date-time
+                 * @description After this the carrier takes no change to the order.
+                 */
+                amendPointOfNoReturn: string | null;
+                /**
+                 * Format: date-time
+                 * @description After this the carrier may still charge for a cancelled order.
+                 */
+                cancelPointOfNoReturn: string | null;
+                cancelPointOfNoReturnPassed: boolean;
+                /** @description Every step, oldest first, ours and then the carrier's. */
+                steps: {
+                    /** @description One of the `enterpriseEthernetStep` words. */
+                    step: string;
+                    /** @example Site survey scheduled */
+                    label: string;
+                    /** Format: date-time */
+                    at: string | null;
+                    description: string | null;
+                    /** @description Why, for a reschedule. */
+                    reason: string | null;
+                }[];
+                notes: {
+                    /** Format: date-time */
+                    at: string | null;
+                    text: string;
+                }[];
+            };
+            /** @description The service the order made, once the carrier has completed it. */
+            serviceId: string | null;
+            /** Format: date-time */
+            orderedAt: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
         };
         Contact: {
             /**
@@ -22653,6 +24979,8 @@ export interface components {
             provisioning: components["schemas"]["ProvisioningDetails"];
             /** @description The reason for the status */
             reasonCode?: components["schemas"]["ReasonCode"];
+            /** @description On `POST /nbn/provisioning/order` and `POST /opticomm/provisioning/order` with a `destination` (Layer 2) only. One sentence for each of your other pending orders that has chosen the same `cTag` on this destination, naming the order. The tag is still accepted: the service built first keeps it, and the other is refused when it is built. Empty otherwise, as `warnings` on `POST /data/provisioning/layer2`. */
+            warnings?: string[];
         };
         ProductOfferingReference: {
             /** @description A unique identifier for product offering */
@@ -24708,6 +27036,11 @@ export interface components {
              */
             endUser: string | null;
             /**
+             * @description The hosting product the number's type bills against. Your price for it is the row with this `productSku` on `GET /account/pricing`. Null when we have no hosting product for the type.
+             * @example HOST_AU_GEOGRAPHIC
+             */
+            productSku?: string | null;
+            /**
              * @deprecated
              * @description Monthly recurring cost for this number as a decimal dollar amount, without GST. Null when no hosting product prices this number's category. That is not the same as free. Deprecated. Read `monthlyCostExGst`, `monthlyCostGst` and `monthlyCostIncGst` instead.
              * @example 4.95
@@ -24795,6 +27128,17 @@ export interface components {
              * @description The bundle the order is in, when it was placed in one.
              */
             bundle: string | null;
+            /**
+             * @description The end user the numbers are for, by its public number: the one the order named in `endUser`, else the trunk's. Null when they are your own.
+             * @example 100042
+             */
+            endUser: string | null;
+            /**
+             * @description The `externalRef` you placed the order with. The number takes it once it is allocated. Null when the order had none.
+             * @example CRM-NUM-1042
+             */
+            externalRef: string | null;
+            metadata: components["schemas"]["Metadata"];
             /**
              * @description Why a `failed` order failed, or why a `cancelled` one was cancelled. Null otherwise.
              * @example No complete block of 10 numbers (e.g. X0–X9) is available.
@@ -24972,6 +27316,16 @@ export interface components {
              * @enum {string}
              */
             kind?: "bundle" | "service";
+            /**
+             * @description The product the plan's monthly fee bills against. Your price for it is the row with this `productSku` on `GET /account/pricing`.
+             * @example BUND_FAX_BUNDLE
+             */
+            productSku?: string;
+            /**
+             * @description The product pages sent are charged under, its row on `GET /account/pricing`. On a Fax Bundle the pages are included.
+             * @example BUND_EMAIL2FAX
+             */
+            pagesProductSku?: string;
             /** @enum {string} */
             status?: "open" | "closed";
             /**
@@ -24979,6 +27333,8 @@ export interface components {
              * @example 100245
              */
             endUser?: string | null;
+            externalRef?: components["schemas"]["ExternalRef"];
+            metadata?: components["schemas"]["Metadata"];
             /**
              * @description The numbers on the plan now, as E.164 digits.
              * @example [
@@ -24986,6 +27342,41 @@ export interface components {
              *     ]
              */
             numbers?: string[];
+            /** @description The email addresses the plan works through. To send a fax, an authorised sender emails the document to the destination fax number at `sendToDomain`. A fax received on one of the plan's numbers is emailed to that number's `emails`. Nothing here is set on the plan itself: it comes from your fax domain, the plan's sender addresses and each number's routing. */
+            addresses?: {
+                /**
+                 * @description The domain a fax is emailed to. It is your own fax domain when you have set one with `PATCH /fax/settings`, else ours.
+                 * @example fax.example.com
+                 */
+                sendToDomain: string;
+                /**
+                 * @description The address to email a fax to, with `{number}` in place of the destination fax number. Replace `{number}` with the number you are faxing, such as `0255501234`.
+                 * @example {number}@fax.example.com
+                 */
+                sendTo: string;
+                /**
+                 * @description The addresses allowed to email a fax on this plan, in alphabetical order. Mail from any other address is refused. They are the plan's sender addresses, as `GET /fax/plans/{planId}/senders` lists them. A closed plan has none. It is empty for an end user's key, which cannot read the plan's sender addresses.
+                 * @example [
+                 *       "accounts@example.com"
+                 *     ]
+                 */
+                senders: string[];
+                /** @description One row for each number on the plan, in number order, with where a fax received on it is emailed. A closed plan has no numbers, so this is empty. */
+                receiveAt: {
+                    /**
+                     * @description The number, as E.164 digits.
+                     * @example 61255500123
+                     */
+                    number: string;
+                    /**
+                     * @description Where a fax received on the number can be emailed: the address of each Fax to Email route in its routing, a time of day window, a failover or a fallback included. A fax goes to the one that is live when it arrives. It is empty when no route is Fax to Email, and when the end user reads their faxes in their portal instead of by email.
+                     * @example [
+                     *       "office@example.com"
+                     *     ]
+                     */
+                    emails: string[];
+                }[];
+            };
             /** Format: date */
             openedOn?: string;
             /** Format: date */
@@ -25013,6 +27404,52 @@ export interface components {
          * @enum {string}
          */
         TrunkNumberFormat: "national" | "international" | "internationalDigits";
+        /** @description What a PBX, ATA or phone needs to connect to a trunk or Residential Line, as the portal's Trunk Configuration panel shows it. */
+        ConnectionDetails: {
+            /**
+             * @description The host name the device registers to and sends calls to.
+             * @example sip.checknetworks.com.au
+             */
+            registrar: string | null;
+            /**
+             * @description The SIP port for UDP and TCP.
+             * @example 5060
+             */
+            udpTcpPort: number;
+            /**
+             * @description The SIP port for TLS.
+             * @example 5061
+             */
+            tlsPort: number;
+            /** @description Whether SRTP is required. When it is, the device must use TLS on `tlsPort`. */
+            srtpRequired: boolean;
+            /**
+             * @description The codecs offered, in preference order.
+             * @example [
+             *       "PCMA",
+             *       "PCMU",
+             *       "G722"
+             *     ]
+             */
+            codecs: string[];
+            /**
+             * @description How DTMF digits travel between the network and the device.
+             * @enum {string}
+             */
+            dtmfMode: "rfc2833" | "inband";
+            /** @description A warning when `dtmfMode` is `inband`, which loses digits on some calls. Null otherwise. */
+            dtmfWarning: string | null;
+            /** @description The form the called number arrives in. On a trunk it is `calledNumberFormat`. */
+            numberFormat: components["schemas"]["TrunkNumberFormat"];
+            /**
+             * @description The addresses to allow through your firewall, read from DNS. Returned by the single read only (`GET /trunks/{username}` or `GET /residential-lines/{username}`), not on a list. Empty when DNS could not be read.
+             * @example [
+             *       "203.0.113.20",
+             *       "203.0.113.21"
+             *     ]
+             */
+            allowList?: string[];
+        };
         /** @description One entry on a trunk's IP ACL. */
         TrunkIpEntry: {
             /**
@@ -25077,6 +27514,11 @@ export interface components {
              * @enum {string}
              */
             type?: "payg" | "ultimate";
+            /**
+             * @description The product the trunk's plan bills: the channel product on `ultimate`, the calls product on `payg`. Your price for it is the row with this `productSku` on `GET /account/pricing`.
+             * @example BUND_ULTIMATE_SIP_CHANNEL
+             */
+            productSku?: string;
             /** @description Maximum concurrent calls allowed on this trunk. On `ultimate` this is also the number of channels billed. */
             channels?: number;
             /** @description Maximum concurrent international calls. **Null means no trunk-level limit.** The trunk inherits your account's cap. It is not capped at zero. Setting it to `0` is different, and blocks international calling on this trunk. A limit applies only while `International` is among `callingPermissions`. Without it this is null. */
@@ -25159,52 +27601,7 @@ export interface components {
                 effectiveOn: string;
             } | null;
             bookedChange?: components["schemas"]["BookedChangeRef"];
-            /** @description What a PBX needs to connect to the trunk, as the portal's Trunk Configuration panel shows it. */
-            connection?: {
-                /**
-                 * @description The host name the PBX registers to and sends calls to.
-                 * @example sip.checknetworks.com.au
-                 */
-                registrar: string | null;
-                /**
-                 * @description The SIP port for UDP and TCP.
-                 * @example 5060
-                 */
-                udpTcpPort: number;
-                /**
-                 * @description The SIP port for TLS.
-                 * @example 5061
-                 */
-                tlsPort: number;
-                /** @description Whether the trunk requires SRTP. When it does, the PBX must use TLS on `tlsPort`. */
-                srtpRequired: boolean;
-                /**
-                 * @description The codecs offered, in preference order.
-                 * @example [
-                 *       "PCMA",
-                 *       "PCMU",
-                 *       "G722"
-                 *     ]
-                 */
-                codecs: string[];
-                /**
-                 * @description How DTMF digits travel between the network and the PBX.
-                 * @enum {string}
-                 */
-                dtmfMode: "rfc2833" | "inband";
-                /** @description A warning when `dtmfMode` is `inband`, which loses digits on some calls. Null otherwise. */
-                dtmfWarning: string | null;
-                /** @description The form the called number arrives in, as `calledNumberFormat`. */
-                numberFormat: components["schemas"]["TrunkNumberFormat"];
-                /**
-                 * @description The addresses to allow through your firewall for this trunk, read from DNS. Returned by `GET /trunks/{username}` only, not on the list. Empty when DNS could not be read.
-                 * @example [
-                 *       "203.0.113.20",
-                 *       "203.0.113.21"
-                 *     ]
-                 */
-                allowList?: string[];
-            };
+            connection?: components["schemas"]["ConnectionDetails"];
             /**
              * @description The end user this trunk belongs to, by its public number. Its calls are billed to that end user. Null when the trunk is your own.
              * @example 100042
@@ -25272,6 +27669,323 @@ export interface components {
              * @description When the trunk last changed, in UTC.
              */
             updatedAt?: string | null;
+        };
+        /** @description A delivery option you may order IP transit on, as the portal's Order IP Transit page offers it, priced for your account. The commit is billed monthly at `commitRatePerMbps` for each Mbps committed. On a burstable service, each Mbps of the month's 95th percentile above the commit is billed at `burstRatePerMbps`. */
+        TransitOffering: {
+            /**
+             * Format: uuid
+             * @description The offering's id, as `POST /transit/orders` takes it in `offeringId`.
+             */
+            id: string;
+            /** @example Equinix SY1 cross connect */
+            name: string;
+            /**
+             * @description How the service is handed to you. `local` is a port in our rack, `xc` a cross connect, `vll` a virtual leased line.
+             * @enum {string}
+             */
+            handoff: "local" | "xc" | "vll";
+            /**
+             * @description The data centre the service is handed over in.
+             * @example Equinix SY1
+             */
+            facility: string | null;
+            /** @description The most this offering can commit to, in Mbps, or null for no limit below the 10 Gbps port. */
+            capacityMbps: number | null;
+            /** @description Whether a service on this offering may burst above its commit. False means commit only. */
+            bursts: boolean;
+            /** @description The minimum term in months, or null for none. */
+            termMonths: number | null;
+            /** @example AUD */
+            currency: string;
+            /** @description False when your price book does not price this offering yet. Ask us before ordering on it. */
+            priced: boolean;
+            /**
+             * @description The monthly price of each Mbps committed, in dollars ex GST.
+             * @example 0.50
+             */
+            commitRatePerMbpsExGst: string | null;
+            /** @example 0.05 */
+            commitRatePerMbpsGst: string | null;
+            /** @example 0.55 */
+            commitRatePerMbpsIncGst: string | null;
+            /**
+             * @description The price of each Mbps of the month's 95th percentile above the commit, in dollars ex GST. Null on a commit-only offering.
+             * @example 0.60
+             */
+            burstRatePerMbpsExGst: string | null;
+            /** @example 0.06 */
+            burstRatePerMbpsGst: string | null;
+            /** @example 0.66 */
+            burstRatePerMbpsIncGst: string | null;
+        };
+        /** @description A code we emailed to prove you hold an AS number. */
+        TransitAsnProof: {
+            /**
+             * @description The proof's id, as `POST /transit/asn-proofs/{proofId}/check` and `POST /transit/orders` take it.
+             * @example 812
+             */
+            id: number;
+            /** @example 64500 */
+            asn: number;
+            /**
+             * @description The contact the code went to, masked.
+             * @example n***@ex***.net
+             */
+            sentTo: string;
+            /**
+             * Format: date-time
+             * @description When the code stops working.
+             */
+            expiresAt: string;
+            /** @description False until the code is checked. */
+            verified: boolean;
+        };
+        /**
+         * @description Where an IP transit order is. `placed`, then `validating` while we check it, `staging` while we set up our side, `awaiting_connection` until you connect, `connected` once we see your side, and `completed` once the service is live. `exception` means our staff are looking at it, and `cancelled` that it will not go ahead.
+         * @enum {string}
+         */
+        TransitOrderStatus: "placed" | "validating" | "staging" | "awaiting_connection" | "connected" | "completed" | "exception" | "cancelled";
+        /** @description An IP transit order. We build it as soon as it is placed: we check it, assign the addressing and set up our side. `service` names the service it became once it is set up. It then waits for you to connect. */
+        TransitOrder: {
+            /** Format: uuid */
+            id: string;
+            /** @example TRO-7K2M9Q */
+            orderReference: string;
+            status: components["schemas"]["TransitOrderStatus"];
+            /**
+             * @description `static` routes an assignment of our addresses to you. `bgp` peers with your network.
+             * @enum {string}
+             */
+            mode: "static" | "bgp";
+            /** @enum {string|null} */
+            handoff: "local" | "xc" | "vll" | null;
+            /** @description The delivery option it was ordered on. */
+            offering: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            commitMbps: number;
+            /**
+             * @description `none` is commit only. `burst_95th` may burst above the commit, and the month's 95th percentile above it is billed.
+             * @enum {string}
+             */
+            burstPolicy: "none" | "burst_95th";
+            /** @description For a static order, the size of the IPv4 assignment asked for, such as `/29`. */
+            requestedPrefixV4: string | null;
+            /** @description For a BGP order, your AS number. */
+            peerAsn: number | null;
+            /** @description For a BGP order, the AS-SET we filter your routes on, when you gave one. */
+            asSet: string | null;
+            /**
+             * @description For a BGP order, the routes we send you. `full` is the full table, `default` a default route only, `partial` our customers' and peering routes.
+             * @enum {string|null}
+             */
+            exportPolicy: "full" | "default" | "partial" | null;
+            /** @description Your own reference. Until the service is set up, the one the order was placed with. After, the service's. Null when none is set. */
+            externalRef: components["schemas"]["ExternalRef"];
+            /** @description Your own metadata, held on the order and then on the service, as `externalRef` is. */
+            metadata: components["schemas"]["Metadata"];
+            /** @description The service the order became, or null until it is set up. */
+            service: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description The service's number, as `GET /transit/services/{serviceNumber}` takes it.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            } | null;
+            /**
+             * @description Where the order was placed. `wholesale` is the portal; `staff` is our staff, for you.
+             * @enum {string}
+             */
+            placedVia: "api" | "wholesale" | "staff";
+            /** Format: date-time */
+            placedAt: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description An IP transit service, as the portal's service page shows it. */
+        TransitService: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description The service's number. The `/transit/services/{serviceNumber}` routes take it.
+             * @example IPT612021859279
+             */
+            serviceNumber: string;
+            /** @enum {string} */
+            state: "quoting" | "ordered" | "provisioning" | "live" | "suspended" | "failed" | "pending_change" | "cancelling" | "cancelled";
+            /** @enum {string} */
+            mode: "static" | "bgp";
+            /** @enum {string|null} */
+            handoff: "local" | "xc" | "vll" | null;
+            /** @description The delivery option it was ordered on. */
+            offering: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            /** @description Where the service is handed over. */
+            serviceAddress: string | null;
+            commitMbps: number;
+            portSpeedMbps: number | null;
+            /** @enum {string} */
+            burstPolicy: "none" | "burst_95th";
+            /** @description The most a burstable service may carry, in Mbps. Traffic above it is held to it. */
+            burstLimitMbps: number | null;
+            /** @description The VLAN the service is handed over on, once set up. */
+            vlan: number | null;
+            /** @description The service's prefixes. `assigned` are our addresses routed to you; `announced` are yours, announced over BGP. */
+            prefixes: {
+                /** @example 203.0.113.0/29 */
+                prefix: string;
+                /** @enum {integer} */
+                ipVersion: 4 | 6;
+                /** @enum {string} */
+                role: "assigned" | "announced";
+            }[];
+            externalRef: components["schemas"]["ExternalRef"];
+            metadata: components["schemas"]["Metadata"];
+            /** Format: date-time */
+            liveAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @description The BGP session of an IP transit service, as the portal's BGP card shows it. The password is not here: `POST /transit/services/{serviceNumber}/bgp-password` shows it, once. */
+        TransitBgpSession: {
+            /** @example IPT612021859279 */
+            serviceNumber: string;
+            /**
+             * @description Our AS number, which your router peers with.
+             * @example 150004
+             */
+            localAsn: number;
+            /**
+             * @description Your AS number.
+             * @example 64500
+             */
+            peerAsn: number;
+            /** @description The AS-SET we filter your routes on, or null when we filter on the prefixes you listed. */
+            asSet: string | null;
+            /**
+             * @description The routes we send you. `full` is the full table, `default` a default route only, `partial` our customers' and peering routes.
+             * @enum {string|null}
+             */
+            exportPolicy: "full" | "default" | "partial" | null;
+            /** @description The most IPv4 prefixes we accept from you before the session is shut. */
+            maxPrefixV4: number | null;
+            /** @description The most IPv6 prefixes we accept from you before the session is shut. */
+            maxPrefixV6: number | null;
+            /**
+             * @description Our end of the IPv4 link.
+             * @example 192.0.2.1
+             */
+            localAddressV4: string | null;
+            /**
+             * @description Your end of the IPv4 link.
+             * @example 192.0.2.2
+             */
+            peerAddressV4: string | null;
+            /** @example 2001:db8::1 */
+            localAddressV6: string | null;
+            /** @example 2001:db8::2 */
+            peerAddressV6: string | null;
+            /** @description Whether the session has a password (TCP MD5). */
+            hasPassword: boolean;
+            /**
+             * Format: date-time
+             * @description When the password was shown, or null when it has not been yet. It is shown once.
+             */
+            passwordShownAt: string | null;
+        };
+        /** @description One month's traffic on an IP transit service: hourly averages in and out, and the 95th percentile a burstable service is billed on. A missing figure is null, never zero. */
+        TransitTraffic: {
+            /** @example IPT612021859279 */
+            serviceNumber: string;
+            /** @example 2026-11 */
+            period: string;
+            /**
+             * Format: date-time
+             * @description The start of the month, Brisbane time, as bills count it.
+             */
+            from: string;
+            /**
+             * Format: date-time
+             * @description The end of the month, Brisbane time.
+             */
+            to: string;
+            commitMbps: number;
+            /** @enum {string} */
+            burstPolicy: "none" | "burst_95th";
+            burstLimitMbps: number | null;
+            /** @description The 95th percentile of 5-minute samples over the whole days the service was live in the month, up to now. It is measured as the month is billed. The higher of in and out is billed, held to the burst limit. For the current month it is the figure so far. */
+            percentile95: {
+                /**
+                 * Format: date-time
+                 * @description The start of the samples, or null when the service was not live in the month.
+                 */
+                measuredFrom: string | null;
+                /** Format: date-time */
+                measuredTo: string | null;
+                inMbps: number | null;
+                outMbps: number | null;
+                /** @description The higher of in and out, held to the burst limit. */
+                billedMbps: number | null;
+                /** @description How far `billedMbps` is above the commit, which is billed at the offering's burst rate. Null on a commit-only service. */
+                overageMbps: number | null;
+            };
+            /** @description Hourly averages across the month, up to now. */
+            series: {
+                /** Format: date-time */
+                at: string;
+                inMbps: number | null;
+                outMbps: number | null;
+            }[];
+        };
+        /** @description What ceasing an IP transit service today charges. It uses the same early termination quotes the cease bills: the total here is the charge `DELETE /transit/services/{serviceNumber}` asks you to accept. */
+        TransitCeaseQuote: {
+            /** @example IPT612021859279 */
+            serviceNumber: string;
+            /** @description Whether the service can be ceased from its state now. */
+            ceasable: boolean;
+            /** @example AUD */
+            currency: string;
+            /**
+             * @description The whole early termination charge, in dollars ex GST.
+             * @example 300.00
+             */
+            chargeExGst: string;
+            /** @example 30.00 */
+            chargeGst: string;
+            /** @example 330.00 */
+            chargeIncGst: string;
+            /** @description True when we waived every charge, so it is `0.00` though the service is still in its term. */
+            chargeWaived: boolean;
+            /** @description One line per subscription that pays for the service, such as the commit and the burst. */
+            lines: {
+                description: string;
+                /** Format: date */
+                termEndsOn: string | null;
+                /** @description Whether ceasing today charges anything for this line. */
+                chargeable: boolean;
+                chargeExGst: string;
+                chargeGst: string;
+                chargeIncGst: string;
+                /** @description True when we waived this line's charge, so it is `0.00` though still in term. */
+                chargeWaived: boolean;
+            }[];
         };
         /** @description A blackhole on one address of an IP transit service. All traffic to the address is dropped at our border until the blackhole expires or is released. */
         TransitBlackhole: {
@@ -25435,6 +28149,16 @@ export interface components {
              */
             updatedAt?: string | null;
         };
+        /**
+         * @description Our charge to you for this message, in dollars without GST: its rated price for all its segments. `0.00` for a message you received, and for one that failed and was never sent, as neither is billed. Null while a message you sent is still on its way or has no price yet, and always null to a key limited to one end user, which is never shown what we charge you. SMS is billed as one line per account on your invoice; `GET /usage/summary` adds these charges up by the number they were sent from.
+         * @example 0.16
+         */
+        SmsChargeExGst: string | null;
+        /**
+         * @description Whether `chargeExGst` can still change. SMS to Australian mobiles is priced by the month's volume: each message carries the band the month had reached when it was sent, and a message that takes the month into the next band reprices that month's messages not yet invoiced. So a sent message's charge is `true` until the invoice that bills it is issued, then `false`. `false` for a message that is never billed. Null to a key limited to one end user.
+         * @example true
+         */
+        SmsChargeProvisional: boolean | null;
         /** @description Check Networks outages affecting your account's services, in the list envelope every list uses. */
         NetworkOutages: {
             /**
@@ -25959,20 +28683,16 @@ export interface components {
          *     The subscription request and the subscription you get back share this
          *     list. Anything you can be told about is something you can subscribe to.
          *
-         *     The three `transit.blackhole.*` types are not available yet. IP transit is
-         *     not offered by API yet, so subscribing to one answers `422` and we send
-         *     none until it is. They are listed so a client built now knows them.
-         *
          *     `ping` is not in the list. Only `POST /webhooks/{webhookId}/test` sends
          *     it, whatever the subscription covers. It is not something to subscribe
          *     to.
          * @enum {string}
          */
-        WebhookEventType: "*" | "ticket.created" | "ticket.replied" | "ticket.statusChanged" | "ticket.csatSubmitted" | "ticket.informationRequired" | "voice.call.completed" | "voice.voicemail.received" | "voice.recording.ready" | "trunk.down" | "trunk.up" | "voice.hold.placed" | "voice.hold.released" | "number.assigned" | "number.unassigned" | "number.released" | "number.suspended" | "number.reactivated" | "ipnd.recordRejected" | "trunk.planChangeScheduled" | "trunk.planChangeCancelled" | "trunk.planChanged" | "bookedChange.applied" | "bookedChange.cancelled" | "bookedChange.failed" | "bookedChange.rescheduled" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "payment.received" | "payment.succeeded" | "payment.failed" | "payment.reversed" | "creditNote.issued" | "dispute.raised" | "dispute.decided" | "invoice.overdue" | "paymentMethod.expiring" | "credit.thresholdReached" | "credit.callsBlocked" | "credit.callsRestored" | "priceRise.noticed" | "usage.thresholdReached" | "usageAlert.triggered" | "data.realm.approved" | "data.realm.rejected" | "data.radius.sessionRetrieved" | "order.statusChanged" | "order.delayed" | "order.appointmentRequired" | "order.ntdFull" | "port.actionRequired" | "service.provisioned" | "service.suspended" | "service.resumed" | "service.disconnected" | "service.ceaseScheduled" | "diagnostic.completed" | "serviceHealth.reportReady" | "ontUpgrade.completed" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "outage.opened" | "outage.updated" | "outage.closed" | "degradation.opened" | "degradation.updated" | "degradation.closed" | "quote.completed" | "quote.actionRequired" | "quote.closed" | "transit.blackhole.placed" | "transit.blackhole.released" | "transit.blackhole.expired" | "endUser.spendThreshold" | "callerId.statusChanged" | "endUser.creditNote.issued" | "endUser.dispute.raised" | "endUser.dispute.decided" | "sms.received" | "sms.delivered" | "sms.failed" | "fax.received" | "fax.sent" | "fax.failed" | "account.suspended" | "account.reinstated" | "endUser.created" | "endUser.updated" | "endUser.suspended" | "endUser.reactivated" | "webhook.endpointDisabled" | "delegation.used" | "export.ready" | "export.failed";
+        WebhookEventType: "*" | "ticket.created" | "ticket.replied" | "ticket.statusChanged" | "ticket.csatSubmitted" | "ticket.informationRequired" | "voice.call.completed" | "voice.voicemail.received" | "voice.recording.ready" | "trunk.down" | "trunk.up" | "voice.hold.placed" | "voice.hold.released" | "number.assigned" | "number.unassigned" | "number.released" | "number.suspended" | "number.reactivated" | "number.orderCompleted" | "number.orderFailed" | "ipnd.recordRejected" | "trunk.planChangeScheduled" | "trunk.planChangeCancelled" | "trunk.planChanged" | "bookedChange.applied" | "bookedChange.cancelled" | "bookedChange.failed" | "bookedChange.rescheduled" | "invoice.issued" | "invoice.paid" | "invoice.voided" | "payment.received" | "payment.succeeded" | "payment.failed" | "payment.reversed" | "creditNote.issued" | "dispute.raised" | "dispute.decided" | "invoice.overdue" | "paymentMethod.expiring" | "credit.thresholdReached" | "credit.callsBlocked" | "credit.callsRestored" | "priceRise.noticed" | "usage.thresholdReached" | "usageAlert.triggered" | "data.realm.approved" | "data.realm.rejected" | "data.radius.sessionRetrieved" | "order.statusChanged" | "order.delayed" | "order.appointmentRequired" | "order.ntdFull" | "port.actionRequired" | "port.testRoutingStarted" | "service.provisioned" | "service.suspended" | "service.resumed" | "service.disconnected" | "service.ceaseScheduled" | "diagnostic.completed" | "serviceHealth.reportReady" | "colocation.orderStatusChanged" | "colocation.cancellationRequested" | "ontUpgrade.completed" | "appointment.booked" | "appointment.rescheduled" | "appointment.cancelled" | "outage.opened" | "outage.updated" | "outage.closed" | "degradation.opened" | "degradation.updated" | "degradation.closed" | "quote.completed" | "quote.actionRequired" | "quote.closed" | "transit.orderStatusChanged" | "transit.blackhole.placed" | "transit.blackhole.released" | "transit.blackhole.expired" | "endUser.spendThreshold" | "callerId.statusChanged" | "endUser.creditNote.issued" | "endUser.dispute.raised" | "endUser.dispute.decided" | "endUser.invoice.issued" | "sms.received" | "sms.delivered" | "sms.failed" | "sms.senderApproved" | "sms.senderDeclined" | "fax.received" | "fax.sent" | "fax.failed" | "fax.planOpened" | "fax.planClosed" | "account.suspended" | "account.reinstated" | "endUser.created" | "endUser.updated" | "endUser.suspended" | "endUser.reactivated" | "webhook.endpointDisabled" | "delegation.used" | "export.ready" | "export.failed" | "vpn.userReady" | "vpn.userRemoved" | "vpn.userOrderDropped" | "charge.raised";
         /** @description Limits an endpoint to some services or end users. We send an event about a service when its service is in `serviceIds` or its end user is in `endUserIds`. We send an event about no service or end user, such as an invoice or a ticket, only when the endpoint names its type in `events`. `*` does not cover it. Empty lists, or no filters, mean every event the endpoint takes. */
         WebhookFilters: {
             /**
-             * @description Services by the id their events carry in `data.serviceId`. That is a data service's id, a trunk's `sipUsername`, or a transit or colocation uuid.
+             * @description Services by the id their events carry in `data.serviceId`. That is a data service's id, a trunk's `sipUsername`, a transit or colocation uuid, or a fax plan's id (`data.faxPlanId` on a plan opened or closed).
              * @example [
              *       "AVC000123456789"
              *     ]
@@ -26145,7 +28865,7 @@ export interface components {
             abn?: string | null;
             acn?: string | null;
             /**
-             * @description Your own reference for the end user, such as its id in your CRM. Find an end user by it with `GET /end-users?externalRef=`.
+             * @description Your own reference for the end user, such as its id in your CRM. No two of your end users hold the same one, so `GET /end-users?externalRef=` finds at most one.
              * @example CRM-10442
              */
             externalRef?: string | null;
@@ -26243,7 +28963,7 @@ export interface components {
             abn?: string | null;
             /** @description Kept for a business end user only. */
             acn?: string | null;
-            /** @description Your own reference for the end user, such as its id in your CRM. */
+            /** @description Your own reference for the end user, such as its id in your CRM. It is unique on your account: one another of your end users holds, archived or not, is a 422. Matched exactly. Null or an empty string clears it. */
             externalRef?: string | null;
             /** Format: email */
             email?: string | null;
@@ -26479,12 +29199,16 @@ export interface components {
         };
         /** @description A service an end user owns, or a number they hold. */
         EndUserService: {
-            /** @enum {string} */
-            kind: "dataService" | "trunk" | "number" | "transitService" | "vpnUser" | "faxPlan" | "hostedPbx" | "other";
+            /**
+             * @description What the service is. A Residential Line is `residentialLine`, read at `/residential-lines/{username}`. `trunk` is a SIP trunk, read at `/trunks/{username}`.
+             * @enum {string}
+             */
+            kind: "dataService" | "trunk" | "residentialLine" | "number" | "transitService" | "vpnUser" | "faxPlan" | "hostedPbx" | "other";
             /**
              * @description The reference the service's own calls take. For a data service it is
-             *     the service reference. For a trunk it is the SIP username. For a number
-             *     it is the number. For an IP transit service it is the service number.
+             *     the service reference. For a trunk or a Residential Line it is the SIP
+             *     username. For a number it is the number. For an IP transit service it
+             *     is the service number.
              *     For a fax plan or a hosted PBX it is the id. A closed hosted PBX is not
              *     listed.
              * @example AVC000123456789
@@ -26639,6 +29363,13 @@ export interface components {
                  */
                 dark: string | null;
             };
+            /**
+             * Format: uri
+             * @description Where to download the icon your end users see in their browser tab and
+             *     on a phone's home screen (with your token), or null when none is set
+             *     and the portal shows a plain neutral icon.
+             */
+            icon: string | null;
         };
         /**
          * @description The end-user portal's custom domain: the hostname claimed, the DNS records
@@ -26707,10 +29438,23 @@ export interface components {
             hours: string | null;
         };
         /**
+         * @description Whether your end-user portal is open to your end users. It opens once you
+         *     have published both your complaints process and your DFV statement. Until
+         *     then your end users cannot sign in, and every page of the portal shows
+         *     that it is not available yet, with your name and support details.
+         */
+        EndUserPortalAccess: {
+            /** @description Your end users can sign in and read your published texts. */
+            open: boolean;
+            /** @description What you still have to publish. Empty when `open` is true. */
+            waitingOn: ("complaintsProcess" | "dfvStatement")[];
+        };
+        /**
          * @description Your own domestic and family violence statement, under F2025L00664
-         *     (ss16-18). Your end-user portal shows yours once it is published, and ours
-         *     until then. Approval by your most senior executive and publishing both
-         *     happen in the portal, at `portalUrl`.
+         *     (ss16-18). Your end-user portal shows yours once it is published, and is
+         *     not open to your end users until it and your complaints process are both
+         *     published (`endUserAccess`). Approval by your most senior executive and
+         *     publishing both happen in the portal, at `portalUrl`.
          */
         DfvStatement: {
             /** @description s17(2)(a), your safety policies and procedures. */
@@ -26724,7 +29468,11 @@ export interface components {
             /** @description Your own wording, shown beside the six statutory support services. */
             supportOrganisations: string | null;
             accessibilityNote: string | null;
-            /** @description Shown until `supportAvailableFrom`. Changing it keeps approval. */
+            /**
+             * @description A holding notice, kept with the statement. Your end users do not see
+             *     it: your portal opens only once the statement is published. Changing
+             *     it keeps approval.
+             */
             interimNotice: string | null;
             /** Format: date */
             supportAvailableFrom: string | null;
@@ -26747,13 +29495,15 @@ export interface components {
              * @description The portal page where the statement is approved and published.
              */
             portalUrl: string;
+            endUserAccess: components["schemas"]["EndUserPortalAccess"];
         };
         /**
          * @description Your own complaints-handling process and network outage
          *     complaints-handling process, under the Consumer Complaints Handling
          *     Industry Standard 2018 (s8(1)(f), s10A, s10B). Your end-user portal shows
-         *     yours once it is published, and ours until then. Approval by a named person
-         *     and publishing both happen in the portal, at `portalUrl`.
+         *     yours once it is published, and is not open to your end users until it and
+         *     your DFV statement are both published (`endUserAccess`). Approval by a
+         *     named person and publishing both happen in the portal, at `portalUrl`.
          */
         ComplaintsProcess: {
             /** @description s8(1)(f), how you handle complaints. */
@@ -26767,6 +29517,13 @@ export interface components {
             contactUrl: string | null;
             contactPostalAddress: string | null;
             hours: string | null;
+            /**
+             * Format: uri
+             * @description Where you publish your network outage communications procedures
+             *     (s10B(1)(n)). Your end users' network outage complaints page links it
+             *     when set.
+             */
+            outageProceduresUrl: string | null;
             /** @description Null until approved, and again after a summary change. */
             approval: {
                 name: string | null;
@@ -26785,6 +29542,84 @@ export interface components {
              * @description The portal page where the process is approved and published.
              */
             portalUrl: string;
+            endUserAccess: components["schemas"]["EndUserPortalAccess"];
+        };
+        /** @description A one-off charge on your account, from the moment it is raised: a setup fee, an early termination, a port fee, a charge on a ticket and so on. It waits for your next invoice. Once an issued invoice carries it, `status` is `invoiced` and the invoice fields are set. The invoice line has the same `chargeId`, so you can match the two. */
+        OneOffCharge: {
+            /**
+             * Format: uuid
+             * @description The charge's id. It stays the same once the charge is invoiced, and the invoice line carries it as `chargeId`.
+             * @example 6f1d2c3b-4a59-4e68-9d7c-8b0a1f2e3d4c
+             */
+            id: string;
+            /**
+             * @description What the charge is for. `setup` is a product's setup fee or a one-off setup charge. `early_termination` ends a service inside its term. `port` is a number port's fee. `appointment` and `missed_appointment` are a technician's visit, and a visit missed. `ticket` is work done on a support ticket. `dishonour` is a failed direct debit's fee. `correction` is a rating correction to calls already invoiced. `late_usage` is usage that arrived after its invoice. `adjustment` is one our staff added. `other` is anything else. New values may be added, so treat an unknown one as `other`.
+             * @example early_termination
+             * @enum {string}
+             */
+            type: "setup" | "early_termination" | "port" | "appointment" | "missed_appointment" | "ticket" | "dishonour" | "correction" | "late_usage" | "adjustment" | "other";
+            /**
+             * @description The charge as the invoice line will describe it.
+             * @example Early termination charge
+             */
+            description: string;
+            /**
+             * @description `pending` until an issued invoice carries it. A draft invoice does not count, and a charge on a voided invoice is pending again. `invoiced` once an issued invoice carries it. `cancelled` when it was withdrawn before that, for example a waived early termination. It will not be invoiced.
+             * @enum {string}
+             */
+            status: "pending" | "invoiced" | "cancelled";
+            /**
+             * @description The kind of service the charge is for, as invoice lines name it. Null for a charge on the account itself, or for a service the API has no reference for.
+             * @example data_service
+             * @enum {string|null}
+             */
+            serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port" | null;
+            /**
+             * @description The service, as its own endpoints name it: for `data_service`, its service id; for `trunk` or `residential_line`, the SIP username; for `colocation_service`, the colocation service's id; for `number`, the number; for `port`, the port's reference.
+             * @example AVC000123456789
+             */
+            serviceId: string | null;
+            /**
+             * @description The reference you set on the service, if any.
+             * @example CRM-SVC-1042
+             */
+            externalRef: string | null;
+            /**
+             * @description The number of the end user the service belongs to, if any.
+             * @example 100042
+             */
+            endUser: string | null;
+            /**
+             * @description The charge without GST, as a dollar string.
+             * @example 300.00
+             */
+            amountExGst: string;
+            /**
+             * @description The GST. Before the charge is invoiced, this is worked out on the charge alone. Once it is invoiced, it is the invoice line's GST, which can differ by a cent.
+             * @example 30.00
+             */
+            amountGst: string;
+            /**
+             * @description The charge with GST. `amountExGst` plus `amountGst`.
+             * @example 330.00
+             */
+            amountIncGst: string;
+            /** @example AUD */
+            currency: string;
+            /**
+             * Format: date-time
+             * @description When the charge was raised.
+             */
+            raisedAt: string;
+            /** @description The `id` of the issued invoice that carries the charge, matching `GET /account/invoices`. */
+            invoiceId: string | null;
+            /** @example INV-000123 */
+            invoiceNumber: string | null;
+            /**
+             * Format: date-time
+             * @description When that invoice was issued.
+             */
+            invoicedAt: string | null;
         };
         /** @description One person who receives credit warnings, by email or by SMS. */
         CreditAlertRecipient: {
@@ -26914,7 +29749,7 @@ export interface components {
              * @example data_service
              * @enum {string|null}
              */
-            serviceType?: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | null;
+            serviceType?: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port" | null;
             /** @example AVC000123456789 */
             serviceRef?: string | null;
             /**
@@ -28198,10 +31033,99 @@ export interface components {
             /** @example Acme Retail Pty Ltd */
             contactName?: string | null;
         };
-        /** @description A trunk's SIP digest credential, with its password in plain text. Store the password securely. The answers that carry it are not cached. */
+        /** @description What a SIP trunk or residential line plan change bills, and when it takes effect. A change that takes effect today is billed pro rata on your next invoice: a charge for the new plan's days left in the month, and a credit for the unused days of a plan already charged for the month. A trunk downgrade takes effect on the 1st and bills nothing before then. Amounts are in dollars. A credit is negative. */
+        VoicePlanChangePreview: {
+            /** @enum {string} */
+            direction: "upgrade" | "downgrade";
+            /** @description True when the change takes effect when it is made. A trunk downgrade waits for the 1st. */
+            appliedImmediately: boolean;
+            /** Format: date */
+            effectiveOn: string;
+            /** @example AUD */
+            currency: string;
+            /**
+             * @description The net of `lines` on your next invoice. Negative is a credit.
+             * @example 16.13
+             */
+            chargeExGst: string;
+            chargeGst: string;
+            chargeIncGst: string;
+            /** @description The monthly price before the change. */
+            monthlyBeforeExGst: string;
+            monthlyBeforeGst: string;
+            monthlyBeforeIncGst: string;
+            /** @description The monthly price after the change, charged from the next month. */
+            monthlyAfterExGst: string;
+            monthlyAfterGst: string;
+            monthlyAfterIncGst: string;
+            lines: {
+                /** @enum {string} */
+                kind: "charge" | "credit";
+                product: {
+                    sku: string;
+                    name: string | null;
+                };
+                quantity: number;
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+                /** @description Negative for a credit. */
+                amountExGst: string;
+                amountGst: string;
+                amountIncGst: string;
+            }[];
+        };
+        /** @description What cancelling a SIP trunk or residential line now would charge, and whether its numbers stop the cancel. It uses the same early termination quotes the cancel bills. */
+        VoiceCancelQuote: {
+            /**
+             * @description The trunk or line, as you named it in the path.
+             * @example r800321-3fa9c1
+             */
+            id: string;
+            /** @example AUD */
+            currency: string;
+            /**
+             * @description The whole early termination charge, in dollars ex GST. The cancel asks you to accept this charge with `acknowledgeEarlyTermination=true`.
+             * @example 123.45
+             */
+            chargeExGst: string;
+            /** @example 12.35 */
+            chargeGst: string;
+            /** @example 135.80 */
+            chargeIncGst: string;
+            /** @description True when we waived the charge, so it is `0.00` though still in contract. */
+            chargeWaived: boolean;
+            /**
+             * Format: date
+             * @description The day the contract ends. Null when nothing is charged.
+             */
+            contractEndsOn: string | null;
+            /** @description Numbers on it that stop the cancel. A lone number that is its default caller ID does not count: it is released with the cancel. */
+            liveNumbers: number;
+            /** @description False while `liveNumbers` is above 0. */
+            cancellable: boolean;
+            /** @description Why the cancel would be refused now, or null. */
+            blockedReason: string | null;
+            /** @description One line for each subscription in contract. */
+            lines: {
+                product: {
+                    sku: string;
+                    name: string | null;
+                } | null;
+                /** Format: date */
+                termEndsOn: string | null;
+                chargeable: boolean;
+                chargeExGst: string;
+                chargeGst: string;
+                chargeIncGst: string;
+                chargeWaived: boolean;
+            }[];
+        };
+        /** @description A trunk's or Residential Line's SIP digest credential, with its password in plain text. Store the password securely. The answers that carry it are not cached. */
         TrunkCredential: {
             /**
-             * @description The SIP digest username, which also addresses the trunk on `/trunks/{username}`.
+             * @description The SIP digest username, which also addresses the trunk on `/trunks/{username}`, or the line on `/residential-lines/{username}`.
              * @example 784512
              */
             username: string;
@@ -28431,11 +31355,23 @@ export interface components {
              * @description The cutover date you asked for, if any. The carriers set the real one.
              */
             preferredCutoverOn?: string | null;
+            /** @description `true` when you asked for the port to cut over as soon as possible. `false` on a CAT C port that will choose its date once the losing carrier approves it. Null with no `preferredCutoverOn` means no cutover was asked for yet: set one with `PATCH /ports/{reference}`. */
+            cutoverAsap?: boolean | null;
             /**
              * Format: date-time
              * @description The booked cutover, once the carriers have set it. On a port-out, it is the agreed date.
              */
             scheduledFor?: string | null;
+            /**
+             * Format: date-time
+             * @description When the numbers start routing to your trunk on our network, ahead of the cutover, so you can test your PBX. Calls from our network reach you from then, and calls from other networks once the numbers move at the cutover. It is 24 hours before the cutover unless you set another time with `PATCH /ports/{reference}`. Null until the cutover is booked, and on a mobile port or a port-out.
+             */
+            testFrom?: string | null;
+            /**
+             * Format: date-time
+             * @description When the numbers started routing on our network ahead of the cutover. Null until then.
+             */
+            testRoutingStartedAt?: string | null;
             /**
              * Format: date-time
              * @description When the number went live on our network, or left it on a port-out.
@@ -28461,12 +31397,15 @@ export interface components {
             /** @description The legal holder of the numbers, as given on the request. */
             endUserName?: string | null;
             /**
-             * @description The end user of the trunk the numbers land on, by its number; null for your own trunk.
+             * @description The end user the port is for, by its number: the one the port named in `endUser`, else the end user of the trunk the numbers land on. Null for your own.
              * @example 100042
              */
             endUser?: string | null;
             /** @description The `sipUsername` of the trunk the numbers land on. */
             trunk?: string | null;
+            /** @description Your own reference for the port, as you gave it in `POST /ports`. Null when it has none. */
+            externalRef?: components["schemas"]["ExternalRef"];
+            metadata?: components["schemas"]["Metadata"];
             /**
              * Format: uuid
              * @description The emergency address the numbers are listed at once live.
@@ -28535,6 +31474,15 @@ export interface components {
             endUserName: string;
             endUserAbn?: string | null;
             endUserAddress: string;
+            /**
+             * @description One of your end users, by its public number, that the port is for. It is not the legal holder, whom `endUserName` names. Each number the port brings in is tagged to them when it completes. A trunk or Residential Line that belongs to another end user is a 422 on `endUser`. So is a number that is not one of your end users, or an archived one.
+             * @example 100042
+             */
+            endUser?: string | null;
+            /** @description Your own reference for the port, such as your order or job id. `GET /ports?externalRef=` finds the port by it, and every event for the port carries it. One that another port on your account holds is a 422 before anything is made. A port that brings in one number gives it to that number too, when the number is free to take it. */
+            externalRef?: components["schemas"]["ExternalRef"];
+            /** @description Your own metadata for the port. Every event for the port carries it, and each number the port brings in takes it when it completes. */
+            metadata?: components["schemas"]["MetadataInput"];
             /** @description Who we email about the port. */
             contactName: string;
             contactNumber?: string | null;
@@ -28549,9 +31497,11 @@ export interface components {
             losingProvider: string;
             /**
              * Format: date
-             * @description The cutover date you would like. It must be after today, in your account's time zone or the one you sent in `CN-Time-Zone`. The carriers set the real date.
+             * @description The cutover date you would like, on a CAT A or inbound port. It is a business day (not a weekend or national public holiday) at least 5 business days from today for CAT A, or 2 for inbound, and within 90 days, in your account's time zone or the one you sent in `CN-Time-Zone`. The carriers set the real date. A CAT C port's date is chosen once the losing carrier approves it, so it is refused here. Send this or `cutoverAsap`; a port with neither is asked for one when the losing carrier confirms it.
              */
             preferredCutoverOn?: string | null;
+            /** @description `true` to ask for the port to cut over as soon as possible, instead of on a `preferredCutoverOn` date. `false`, on a CAT C port only, to choose a date once the losing carrier approves the port, at least 7 business days out. */
+            cutoverAsap?: boolean;
             /**
              * @description Mobile only, and required there.
              * @enum {string}
@@ -28646,6 +31596,8 @@ export interface components {
             statusReason?: string;
             /** Format: date-time */
             sentAt: string;
+            chargeExGst: components["schemas"]["SmsChargeExGst"];
+            chargeProvisional: components["schemas"]["SmsChargeProvisional"];
         };
         /** @description A sender your account has asked for or holds. It is a number you control, or a sender ID of 3 to 11 letters and digits. We approve numbers you hold with us automatically. Our team checks anything else first. */
         SmsSender: {
@@ -28658,10 +31610,10 @@ export interface components {
             /** @example HarbourCafe */
             sender: string;
             /**
-             * @description `pending` until our team decides it. Only an `approved` sender can be used with `POST /sms`. `revoked` is a sender that left your account. `withdrawn` is a request you took back.
+             * @description `pending` until our team decides it. Only an `approved` sender can be used with `POST /sms`. `rejected` is a request our team declined, with the reason in `declineReason`. `revoked` is a sender that left your account. `withdrawn` is a request you took back. `blocked` is a sender our team has stopped on your account.
              * @enum {string}
              */
-            status: "pending" | "approved" | "rejected" | "revoked" | "withdrawn";
+            status: "pending" | "approved" | "rejected" | "revoked" | "withdrawn" | "blocked";
             /**
              * @description The end user the sender belongs to, by its public number. Null when it is your own.
              * @example null
@@ -28673,6 +31625,13 @@ export interface components {
             approvedAt: string | null;
             /** Format: date-time */
             revokedAt: string | null;
+            /**
+             * @description Why our team declined the request, written for you. `sms.senderDeclined` carries the same reason. Null unless `status` is `rejected`.
+             * @example null
+             */
+            declineReason: string | null;
+            externalRef: components["schemas"]["ExternalRef"];
+            metadata: components["schemas"]["Metadata"];
         };
         /** @description One fax sent or received on your numbers, as Fax History in the portal shows it. It holds metadata only, never the document or a link to it. */
         FaxDocument: {
@@ -28720,6 +31679,16 @@ export interface components {
              * @description When it finished arriving or finished sending. Null until then.
              */
             completedAt: string | null;
+            /**
+             * @description Our charge to you for this fax, in dollars without GST, when it is charged nothing: `0.00` for a fax received, one that failed, and one whose pages a Fax Bundle includes. Null for a fax whose pages are charged. A fax service plan's pages are charged by the period, not by the document: the period's pages are priced together at the price for that many pages, so one fax's share depends on the others. Read the charge for the period on the plan's row in `GET /usage/summary`. Always null to a key limited to one end user, which is never shown what we charge you.
+             * @example 0.00
+             */
+            chargeExGst: string | null;
+            /**
+             * @description `false` when `chargeExGst` is `0.00`, which never changes. Null when `chargeExGst` is null.
+             * @example false
+             */
+            chargeProvisional: boolean | null;
         };
         /** @description Your fax domain and cover page, as Fax Settings in the portal. */
         FaxSettings: {
@@ -28789,21 +31758,34 @@ export interface components {
              * @example r800321-3fa9c1
              */
             username: string;
+            externalRef?: components["schemas"]["ExternalRef"];
+            metadata?: components["schemas"]["Metadata"];
             /**
              * @description The SIP domain the line's phone registers to.
              * @example res.checknetworks.tel
              */
             sipDomain?: string | null;
+            connection: components["schemas"]["ConnectionDetails"];
             /**
              * @description The line's plan. `payg` meters calls. `ultimate` includes Australian calls to landlines and mobiles, for a higher monthly price.
              * @enum {string}
              */
             plan: "payg" | "ultimate";
             /**
-             * @description The line's status. A suspended line makes and receives no calls, except 000 and an emergency callback within the hour.
+             * @description The product the line's plan bills against. Your price for it is the row with this `productSku` on `GET /account/pricing`. Null only while we have no product set up for the plan.
+             * @example BUND_RES_PAYG
+             */
+            productSku?: string | null;
+            /**
+             * @description The line's status. A suspended line makes and receives no calls, except 000 and an emergency callback within the hour. It keeps billing. See `suspendedBy`.
              * @enum {string}
              */
             status: "active" | "suspended" | "cancelled";
+            /**
+             * @description Who suspended the line, while `status` is `suspended`. `account` means you did, in the portal or with `POST /residential-lines/{username}/suspend`. You can resume it. `checkNetworks` means we placed a hold, for example for non-payment, or we suspended its end user. Only we lift it, and `POST /residential-lines/{username}/resume` answers 409. Null when the line is not suspended.
+             * @enum {string|null}
+             */
+            suspendedBy?: "account" | "checkNetworks" | null;
             /**
              * @description The end user this line is for, by its public number. Null for a line that is your own.
              * @example 100042
@@ -29009,20 +31991,37 @@ export interface components {
             position: string;
             sellUnit: components["schemas"]["ColocationSellUnit"];
             /**
+             * @description The product the service's sell unit bills against. Your price for it is the row with this `productSku` on `GET /account/pricing`.
+             * @example COLO_RACK_RU2
+             */
+            productSku?: string;
+            /**
              * @description The power included with the service, in amps.
              * @example 2
              */
             powerAmps: number | null;
             /** @enum {string} */
             state: "pending" | "active" | "suspended" | "decommissioned";
+            externalRef: components["schemas"]["ExternalRef"];
+            metadata: components["schemas"]["Metadata"];
+            /**
+             * @description The end user the service is for, by number, or null. A label for your own records only. We do not bill the end user for it, it is not shown in the end user's portal, and suspending or cutting off the end user does not touch it.
+             * @example 100042
+             */
+            endUser: string | null;
             /** Format: date-time */
             activatedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When you asked us to cancel the service, or null. The service stays live and billed until our staff remove the equipment and decommission it. `state` is then `decommissioned`.
+             */
+            cancellationRequestedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
         };
-        /** @description A colocation order. We assign the rack and rack units, and the service then appears on `GET /colocation/services`. */
+        /** @description A colocation order. We assign the rack and rack units, and the service then appears on `GET /colocation/services`. `service` names it once the order is fulfilled. */
         ColocationOrder: {
             /** Format: uuid */
             id: string;
@@ -29032,6 +32031,30 @@ export interface components {
             sellUnit: components["schemas"]["ColocationSellUnit"];
             requestedPowerAmps: number | null;
             notes: string | null;
+            /** @description Your own reference. Until the order is fulfilled, the one it was placed with. After, the service's, as `PATCH /colocation/services/{id}` sets it. Null when none is set. */
+            externalRef: components["schemas"]["ExternalRef"];
+            /** @description Your own metadata, held on the order and then on the service, as `externalRef` is. */
+            metadata: components["schemas"]["Metadata"];
+            /**
+             * @description The end user the order is for, by number, or null. A label for your own records only: nothing is billed to the end user for it.
+             * @example 100042
+             */
+            endUser: string | null;
+            /** @description The service the order became, or null until we fulfil it. */
+            service: {
+                /**
+                 * Format: uuid
+                 * @description The service's id, as `GET /colocation/services/{id}` takes it.
+                 */
+                id: string;
+                serviceNumber: string;
+                /** @enum {string} */
+                state: "pending" | "active" | "suspended" | "decommissioned";
+            } | null;
+            /** Format: date-time */
+            fulfilledAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -29138,7 +32161,7 @@ export interface components {
             /** @description For a `split` group, the networks its users reach through the tunnel, as CIDRs. A bare address is a /32. Empty for a `full` group. */
             destinations: string[];
             notes: string | null;
-            /** @description The group's own public address on the internet, when we have given it one (billed monthly). Ask support for one. */
+            /** @description The group's own public address on the internet, when it has one (billed monthly). Add one with `POST /vpn/groups/{id}/dedicated-ip`, and release it with `DELETE` on the same path. Null when it has none. */
             dedicatedEgressIp: string | null;
             /** @description The group's users, not counting removed ones. */
             userCount: number;
@@ -29162,6 +32185,11 @@ export interface components {
              */
             cn: string;
             /**
+             * @description The product the seat bills against. Your price for it is the row with this `productSku` on `GET /account/pricing`.
+             * @example VPN_USER
+             */
+            productSku?: string;
+            /**
              * @description `provisioning` until its profile is ready, then `active`. `suspended` while we hold it for an unpaid account. We do not release its profile.
              * @enum {string}
              */
@@ -29179,10 +32207,134 @@ export interface components {
             vpnIp: string | null;
             /** @description Whether GET /vpn/users/{id}/profile will give a link now. */
             profileReady: boolean;
+            externalRef: components["schemas"]["ExternalRef"];
+            metadata: components["schemas"]["Metadata"];
             /** Format: date-time */
             createdAt: string | null;
             /** Format: date-time */
             activatedAt: string | null;
+        };
+        /** @description The calls in one direction. Each direction bills on its own invoice lines. */
+        ServiceUsageCallDirection: {
+            count: number;
+            seconds: number;
+            /** @example 12.10 */
+            chargeExGst: string;
+        };
+        /** @description One service's usage in the period and our charge to you for it, without GST. Each block (`calls`, `sms`, `fax`, `data`) is there for the kind of service that carries that usage, and null for any other. The charge fields are dollar strings. `totalChargeExGst` is `invoicedChargeExGst` plus `uninvoicedChargeExGst` plus `correctionChargeExGst`. */
+        ServiceUsage: {
+            /**
+             * @description `trunk` and `residential_line` carry calls. `number` carries the SMS sent from and received on one of your numbers. `sms_sender` carries the SMS sent from a sender ID or a number you do not hold with us, one row per sender for each end user that sent as it. `fax_plan` carries fax pages, and `data_service` data.
+             * @enum {string}
+             */
+            serviceType: "trunk" | "residential_line" | "number" | "sms_sender" | "fax_plan" | "data_service";
+            /**
+             * @description The service as its own routes name it: a trunk's or Residential Line's SIP username, the number in E.164 format, the sender ID, the fax plan's id, or the data service's reference, as `GET /data/services/{ref}` takes it. Invoice lines name a service the same way. Null only for a trunk with no SIP username.
+             * @example acme-trunk-01
+             */
+            serviceRef: string | null;
+            /**
+             * @description Your own reference on the trunk, Residential Line, number or data service. Null when you have set none, and for a sender ID.
+             * @example CUST-1001
+             */
+            externalRef: string | null;
+            /**
+             * @description The end user the service is theirs, by its public number. Null for your own services.
+             * @example 100042
+             */
+            endUser: string | null;
+            /**
+             * Format: date
+             * @description The period's first day, as you asked for it.
+             */
+            from: string;
+            /**
+             * Format: date
+             * @description The period's last day, as you asked for it.
+             */
+            to: string;
+            /** @description The calls our invoice charges for: answered calls you made with a price above $0, and answered calls to your inbound numbers where we charge for them. Calls a plan includes are counted at $0, as the invoice lists them. Null for a service that carries no calls. */
+            calls: {
+                count: number;
+                /** @description The calls' lengths added up, as each call record gives it. */
+                seconds: number;
+                /**
+                 * @description `seconds` in minutes, to one decimal place.
+                 * @example 152.5
+                 */
+                minutes: number;
+                /** @example 18.42 */
+                chargeExGst: string;
+                outbound: components["schemas"]["ServiceUsageCallDirection"];
+                inbound: components["schemas"]["ServiceUsageCallDirection"];
+            } | null;
+            /** @description The SMS sent from this number or sender ID, as billed: those that reached the network, not one of our own notices to you. Null for a service that carries no SMS. */
+            sms: {
+                /** @description Messages sent. */
+                messages: number;
+                /** @description The parts the sent messages took. A long message is sent, and priced, as several. */
+                segments: number;
+                /** @description Messages received on the number. We do not charge for them. */
+                received: number;
+                /**
+                 * @description The sent messages' charges added up. SMS is billed as one line for your whole account, rounded up to the cent once, so the numbers' charges can add up to a cent or so more than that line.
+                 * @example 4.80
+                 */
+                chargeExGst: string;
+            } | null;
+            /** @description The pages sent on this fax plan. Its monthly charges are not usage and are not here. Null for a service that carries no fax. */
+            fax: {
+                /** @description Faxes sent. */
+                documents: number;
+                pages: number;
+                pagesCharged: number;
+                /** @description Pages a Fax Bundle includes, at $0. */
+                pagesIncluded: number;
+                /**
+                 * @description The charged pages, priced together for the period at the price for that many pages, as the invoice prices them.
+                 * @example 3.60
+                 */
+                chargeExGst: string;
+            } | null;
+            /** @description The data service's traffic, as `GET /data/services/{ref}/usage` adds it up. We report data usage and never charge for it, so its charge is always `0.00`. Null for a service that carries no data. */
+            data: {
+                /** @description Bytes sent to the service. */
+                bytesDown: number;
+                /** @description Bytes sent from the service. */
+                bytesUp: number;
+                /** @example 0.00 */
+                chargeExGst: string;
+            } | null;
+            /**
+             * @description Our charge for the period's usage at today's prices. Store the total you billed your customer: when a later read gives a different total, bill or credit the difference.
+             * @example 26.82
+             */
+            totalChargeExGst: string;
+            /**
+             * @description What our issued invoices billed for this usage.
+             * @example 26.82
+             */
+            invoicedChargeExGst: string;
+            /**
+             * @description The usage no issued invoice has billed yet, at its price now. It can still change until it is invoiced.
+             * @example 0.00
+             */
+            uninvoicedChargeExGst: string;
+            /**
+             * @description What calls re-rated after they were invoiced changed: negative when we credit you (a credit note), positive when we charge you more (a charge on a later invoice). `0.00` when nothing was re-rated.
+             * @example 0.00
+             */
+            correctionChargeExGst: string;
+            /** @example AUD */
+            currency: string;
+            /** @description `true` while any of the figures can still change before they are invoiced: the period has not ended, some usage is not invoiced yet, or an SMS has no price yet. A call can still be re-rated after it is invoiced, so a `false` row can still change; watch `lastChangedAt`. */
+            provisional: boolean;
+            /**
+             * Format: date-time
+             * @description The latest time any usage behind this row was recorded, priced, re-rated or invoiced. A re-rate moves it, so ask with `changedSince` for the rows that changed since you last read them. Null when the service had no usage in the period.
+             * @example 2026-11-02T03:15:00+00:00
+             */
+            lastChangedAt: string | null;
         };
         /**
          * @description What a usage alert watches. `callSpendToday` is call charges today, without GST. `callSpendMonth` is call charges this month, without GST. `minutesMonth` is minutes of answered calls this month. `smsMonth` is messages sent this month. Days and months run on the Brisbane calendar our bill runs on. Only the call metrics can be limited to one trunk.
@@ -30126,6 +33278,67 @@ export interface components {
                 metadata?: components["schemas"]["Metadata"];
             };
         };
+        /** @description The delivery for `number.orderCompleted` and `number.orderFailed`. A number order placed with `POST /numbers` was allocated, or could not be. `data` is the order as `GET /numbers/orders/{orderId}` shows it, with the `externalRef` and `endUser` it was placed with, so you can match it to your own record without polling. Each order sends one of the two, once. */
+        WebhookNumberOrderEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. One emit shares one id across all your endpoints. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "number.orderCompleted" | "number.orderFailed";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The order's id, as `GET /numbers/orders/{orderId}` takes it.
+                 */
+                orderId: string;
+                /** @enum {string} */
+                status: "completed" | "failed";
+                /**
+                 * @description The number type ordered, as `POST /numbers` takes it.
+                 * @example fixed
+                 */
+                type: string;
+                /** @enum {integer} */
+                blockSize: 1 | 10 | 100;
+                /** @description True for numbers ordered to keep spare, on no trunk. */
+                spare: boolean;
+                /**
+                 * @description The numbers the order allocated, E.164 without `+`, as `GET /numbers/{number}` takes them. Empty on `number.orderFailed`.
+                 * @example [
+                 *       "61255501234"
+                 *     ]
+                 */
+                numbers: string[];
+                /**
+                 * @description The `sipUsername` of the trunk or Residential Line the numbers went on. Null for a spare order.
+                 * @example trunk123456
+                 */
+                trunk: string | null;
+                /**
+                 * @description The end user's number: the one the order named in `endUser`, else the trunk's. Null when the numbers are your own.
+                 * @example 100042
+                 */
+                endUser: string | null;
+                /**
+                 * @description The `externalRef` you placed the order with. It is the reference you asked for, even when another number on your account took it before the order was allocated and the number was left without it. Null when the order had none.
+                 * @example CRM-NUM-1042
+                 */
+                externalRef: string | null;
+                metadata: components["schemas"]["Metadata"];
+                /** @description Why the order failed, in the words the order read gives. Null on `number.orderCompleted`. */
+                error: string | null;
+            };
+        };
         /** @description The delivery for `ipnd.recordRejected`. */
         WebhookIpndRecordRejectedEvent: {
             /**
@@ -30304,7 +33517,7 @@ export interface components {
          *
          *     `invoice.issued` is sent when an invoice is finalised. `invoice.paid` is sent when it is settled in full. `invoice.voided` is sent when it is cancelled and its charges unwound. A voided invoice is no longer owed. Clear it from your receivables rather than carrying it as an open debt. Voiding is idempotent, so we send the event once however many times a void is attempted.
          *
-         *     These events cover platform (wholesale) invoices only. Your own retail billing is your ledger and never sends an event here.
+         *     These events cover platform (wholesale) invoices only. One of your own bills to an end user sends `endUser.invoice.issued` when it is issued, and nothing here.
          */
         WebhookInvoiceEvent: {
             /**
@@ -30461,6 +33674,20 @@ export interface components {
                 /** Format: date-time */
                 issuedAt: string | null;
             };
+        };
+        /** @description The delivery envelope for `charge.raised`. It covers a one-off charge raised on your account, as it is raised and before any invoice carries it. `data` is the charge as `GET /account/charges/{chargeId}` reads it. An endpoint filtered to services or an end user gets it when the charge's service or end user matches. */
+        WebhookChargeEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. One emit shares one id across all your endpoints. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "charge.raised";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            data: components["schemas"]["OneOffCharge"];
         };
         /** @description The delivery envelope for `dispute.raised` and `dispute.decided`. They cover a dispute on one of our invoices to you. You raise it in the portal or by API, or our staff raise it for you. While it is open, we do not collect or chase the disputed amount. Disputes your end users raise on your bills to them never send these. They send `endUser.dispute.raised` and `endUser.dispute.decided`. */
         WebhookDisputeEvent: {
@@ -30657,6 +33884,16 @@ export interface components {
                     newUnitPriceExGst?: string | null;
                     newUnitPriceGst?: string | null;
                     newUnitPriceIncGst?: string | null;
+                    /** @description The volume band the unit price rises in, when the product is priced in bands by quantity. Null for a price that does not depend on quantity. */
+                    band?: {
+                        /**
+                         * @description The first quantity in the band.
+                         * @example 100000
+                         */
+                        from: number;
+                        /** @description The last quantity in the band. Null for a band with no upper end. */
+                        to: number | null;
+                    } | null;
                     /** @description The services the rise reaches. */
                     services: {
                         /**
@@ -30860,7 +34097,7 @@ export interface components {
              */
             name: string;
         };
-        /** @description The delivery envelope for `order.statusChanged`. `data.from` and `data.to` carry the transition, in the same status words `/data/orders` publishes. An order moving between internal steps that share one published status does not emit. You get one event per status change. A number port (`orderType: numberPort`) is the exception. It emits on every step and on a moved cutover, with the step in `step`. */
+        /** @description The delivery envelope for `order.statusChanged`. `data.from` and `data.to` carry the transition, in the same status words `/data/orders` publishes. An order moving between internal steps that share one published status does not emit. You get one event per status change. A number port (`orderType: numberPort`) is the exception. It emits on every step and on a moved cutover, with the step in `step`. An Enterprise Ethernet order (`orderType: enterpriseEthernet`) emits on every step too, ours and the carrier's, with the step in `enterpriseEthernetStep`. */
         WebhookOrderEvent: {
             /**
              * Format: uuid
@@ -30890,6 +34127,16 @@ export interface components {
                 from?: "InProgress" | "Completed" | "Failed" | null;
                 /** @enum {string} */
                 to?: "InProgress" | "Completed" | "Failed";
+                /**
+                 * @description How the order ended. Null while it is still in progress. `to` is `Failed` for three different endings, and this field tells them apart. `Rejected` means the carrier refused the order. `Cancelled` means it was cancelled, by you, by us or by the carrier. `Failed` means we could not place it. It is always one of these words, never the carrier's text. `statusReason` says why. On a `numberPort`, `Rejected` means the port was rejected and `Completed` means it finished, in or out.
+                 * @enum {string|null}
+                 */
+                outcome?: "Completed" | "Rejected" | "Cancelled" | "Failed" | null;
+                /**
+                 * @description What a `data` order is for, the same as `type` on `/data/orders`. `Modify` is a speed change. Absent on a `numberPort`.
+                 * @enum {string}
+                 */
+                type?: "Connect" | "Modify" | "Disconnect";
                 /** @description Why the order failed. Present only when `to` is `Failed`. On a `numberPort`, why it was rejected, withdrawn or cancelled. */
                 statusReason?: string | null;
                 /**
@@ -30913,11 +34160,21 @@ export interface components {
                  */
                 portOutResponseCode?: string | null;
                 /**
-                 * @description What kind of order this is. `data` is a carrier connect/disconnect order on `/data/orders`. `numberPort` is a number moving between carriers. See `numbers`. A port OUT reaching `Completed` means the numbers have left you.
+                 * @description What kind of order this is. `data` is a carrier connect/disconnect order on `/data/orders`. `numberPort` is a number moving between carriers. See `numbers`. A port OUT reaching `Completed` means the numbers have left you. `enterpriseEthernet` is an order placed on a quote with `POST /nbn/enterprise-ethernet/orders`, whose `orderId` `GET /nbn/enterprise-ethernet/orders/{orderId}` reads.
                  * @default data
                  * @enum {string}
                  */
-                orderType: "data" | "numberPort";
+                orderType: "data" | "numberPort" | "enterpriseEthernet";
+                /**
+                 * @description On an `enterpriseEthernet` order, the step this event is for. Ours are `submitted`, `accepted`, `rejected`, `placed` (we have placed it with the carrier), `completed` and `cancelled`; the rest are the carrier's. Absent on other order types.
+                 * @enum {string}
+                 */
+                enterpriseEthernetStep?: "submitted" | "accepted" | "rejected" | "placed" | "carrierAcknowledged" | "carrierAccepted" | "scheduled" | "siteSurveyScheduled" | "siteSurveyCompleted" | "appointmentScheduled" | "constructionStarted" | "serviceTestCompleted" | "rescheduled" | "completed" | "cancelled";
+                /**
+                 * @description On an `enterpriseEthernet` order, the quote it was placed on. Absent on other order types.
+                 * @example EEQ-0003442570
+                 */
+                quoteId?: string;
                 /**
                  * @description Which way a `numberPort` is moving the numbers. `in` brings them onto your account; `out` takes them off it. Present on `numberPort` only.
                  *
@@ -30944,7 +34201,29 @@ export interface components {
                 orderReference?: string | null;
                 /** @description The same value as `orderReference`, under the name your own reference has on trunks, numbers and services (`externalRef`). */
                 salesReference?: string | null;
-                /** @description The service the order produced, once one exists. Null until the carrier has allocated it. Expect it to be populated by the time the order reaches `Completed`. Always null on a `numberPort`, which moves an existing number rather than producing a service. */
+                /**
+                 * @description On a `data` order, your own reference for the service, as you gave it in `externalRef` when you placed the order, or as the service holds it now. On a `numberPort`, the port's own `externalRef`, as you gave it in `POST /ports`. Null when there is none.
+                 * @example CRM-SVC-1042
+                 */
+                externalRef?: string | null;
+                /** @description On a `numberPort`, the port's own metadata, as you gave it in `POST /ports`. Absent on other order types. */
+                metadata?: components["schemas"]["Metadata"];
+                /**
+                 * @description The end user's number. On a `data` order, as `/data/orders` gives it. On a `numberPort`, the end user the port named in `endUser`, else the end user of its trunk or Residential Line. Null when there is none.
+                 * @example 100042
+                 */
+                endUser?: string | null;
+                /**
+                 * @description On a `numberPort`, the `sipUsername` of the trunk or Residential Line the numbers land on, or on a port `out` the one they leave from. Null when there is none. Absent on other order types.
+                 * @example trunk123456
+                 */
+                trunk?: string | null;
+                /**
+                 * @description On a `numberPort`, whether `trunk` is a trunk or a Residential Line, so you know whether to read it at `/trunks/{username}` or `/residential-lines/{username}`. Absent on other order types.
+                 * @enum {string|null}
+                 */
+                trunkType?: "trunk" | "residentialLine" | null;
+                /** @description The service the order produced, once one exists. Null until the carrier has allocated it. Expect it to be populated by the time the order reaches `Completed`. On a `numberPort`, the same as `trunk`: the trunk or Residential Line the port is for. */
                 serviceId?: string | null;
                 /**
                  * @description The numbers on a `numberPort`, in E.164. Absent on other order types.
@@ -30955,7 +34234,13 @@ export interface components {
                 numbers?: string[];
             };
         };
-        /** @description The delivery envelope for `order.delayed`. It covers an order held for a later submit time. We send it when the hold starts and when its time changes. We also send it when we hold the order for you at its time because it could not be sent (`heldForAction`). We have not sent the order to the carrier. Once it is sent, `order.statusChanged` follows as for any order. A cancelled held order is announced there under its PND. A booked disconnection never sends this event. Nor does an order you sent that the carrier asked us to try again. That order is in progress, and we resend it ourselves. */
+        /**
+         * @description The delivery envelope for `order.delayed`. `data.delayedBy` says whose delay it is.
+         *
+         *     `wholesaler`: an order held for a later submit time. We send it when the hold starts and when its time changes. We also send it when we hold the order for you at its time because it could not be sent (`heldForAction`). We have not sent the order to the carrier, so it is named by its PND in `delayedOrderId`. Once it is sent, `order.statusChanged` follows as for any order. A cancelled held order is announced there under its PND. A booked disconnection never sends this event. Nor does an order you sent that the carrier asked us to try again. That order is in progress, and we resend it ourselves.
+         *
+         *     `carrier`: the carrier has pushed back the completion of an order we sent, on NBN or Opticomm. The order is named by its carrier id in `orderId`, as `/data/orders` names it, and `plannedCompletionDate` has the carrier's new date when it gives one. The order stays in progress, and `order.statusChanged` follows when it completes or ends.
+         */
         WebhookOrderDelayedEvent: {
             /**
              * Format: uuid
@@ -30974,25 +34259,55 @@ export interface components {
             resourceUrl?: components["schemas"]["resourceUrl"];
             data: {
                 /**
-                 * @description The held order's PND, as /data/orders/delayed and /nbn/orders/delayed name it.
+                 * @description Whose delay it is. `wholesaler` is an order held for a later submit time, by you or your API key. `carrier` is the carrier pushing back an order we sent.
+                 * @enum {string}
+                 */
+                delayedBy?: "wholesaler" | "carrier";
+                /**
+                 * @description The held order's PND, as /data/orders/delayed and /nbn/orders/delayed name it. Null when `delayedBy` is `carrier`.
                  * @example PND000000012345
                  */
-                delayedOrderId?: string;
+                delayedOrderId?: string | null;
+                /**
+                 * @description The order's id on `/data/orders`, when `delayedBy` is `carrier`. Null for a held order, which the carrier does not have yet.
+                 * @example OPO000123456
+                 */
+                orderId?: string | null;
                 /** @enum {string} */
                 orderType?: "data";
+                /**
+                 * @description What the order is for, the same as `type` on `/data/orders`.
+                 * @enum {string}
+                 */
+                type?: "Connect" | "Modify" | "Disconnect";
                 /** @enum {string} */
                 network?: "nbn" | "opticomm";
                 /** @description Your own reference, as supplied when the order was placed. */
                 orderReference?: string | null;
                 /**
+                 * @description Your own reference for the service, as you gave it in `externalRef` when you placed the order, or as the service holds it now. Null when there is none.
+                 * @example CRM-SVC-1042
+                 */
+                externalRef?: string | null;
+                /**
+                 * @description The end user's number, as `/data/orders` gives it. Null when the order has none.
+                 * @example 100042
+                 */
+                endUser?: string | null;
+                /**
                  * Format: date-time
-                 * @description When the order will be sent. Null while it is held for you.
+                 * @description When a held order will be sent. Null while it is held for you, and when `delayedBy` is `carrier`.
                  */
                 submitDateTime?: string | null;
-                /** @description True when the order was not sent at its time and needs you. Fix the cause and submit it now, give it a new time, or cancel it. */
+                /** @description True when the order was not sent at its time and needs you. Fix the cause and submit it now, give it a new time, or cancel it. Always false when `delayedBy` is `carrier`. */
                 heldForAction?: boolean;
                 /** @description Why the order was not sent, while heldForAction is true. */
                 heldReason?: string | null;
+                /**
+                 * @description When `delayedBy` is `carrier`, the completion date the carrier now gives, as the carrier gave it: a date, or a date and time. The carrier order read shows the same date. Null for a held order, and when the carrier gave no date.
+                 * @example 2026-01-19
+                 */
+                plannedCompletionDate?: string | null;
             };
         };
         /** @description The delivery envelope for `order.appointmentRequired` and `order.ntdFull`. An order you placed with POST /data/orders is waiting for something only you can give. We have not sent it to the carrier. Answer it with PATCH /data/orders/{orderId}. An order still waiting after 7 days is cancelled, and we send `order.statusChanged`. */
@@ -31020,6 +34335,11 @@ export interface components {
                 orderId?: string;
                 /** @enum {string} */
                 orderType?: "data";
+                /**
+                 * @description What the order is for, the same as `type` on `/data/orders`.
+                 * @enum {string}
+                 */
+                type?: "Connect" | "Modify" | "Disconnect";
                 /** @enum {string} */
                 network?: "nbn" | "opticomm";
                 /**
@@ -31029,6 +34349,16 @@ export interface components {
                 locationId?: string;
                 /** @description Your own reference, as supplied when the order was placed. */
                 orderReference?: string | null;
+                /**
+                 * @description Your own reference for the service, as you gave it in `externalRef` when you placed the order. Null when you gave none.
+                 * @example CRM-SVC-1042
+                 */
+                externalRef?: string | null;
+                /**
+                 * @description The end user's number, as `/data/orders` gives it. Null when the order has none.
+                 * @example 100042
+                 */
+                endUser?: string | null;
                 /** @description What the order needs from you. */
                 statusReason?: string;
                 /**
@@ -31084,6 +34414,78 @@ export interface components {
                  */
                 expiresAt?: string | null;
                 numbers?: string[];
+                /** @description The port's own `externalRef`, as you gave it in `POST /ports`. Null when it has none. */
+                externalRef?: components["schemas"]["ExternalRef"];
+                metadata?: components["schemas"]["Metadata"];
+                /**
+                 * @description The end user's number: the one the port named in `endUser`, else the end user of its trunk or Residential Line. Null when there is none.
+                 * @example 100042
+                 */
+                endUser?: string | null;
+                /**
+                 * @description The `sipUsername` of the trunk or Residential Line the numbers land on.
+                 * @example trunk123456
+                 */
+                trunk?: string | null;
+                /**
+                 * @description Whether `trunk` is a trunk or a Residential Line.
+                 * @enum {string|null}
+                 */
+                trunkType?: "trunk" | "residentialLine" | null;
+            };
+        };
+        /** @description The delivery envelope for `port.testRoutingStarted`. A scheduled port's numbers now route to your trunk on our network, ahead of the cutover, so you can test your PBX. Sent once per port. */
+        WebhookPortTestRoutingStartedEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. One emit shares one id across all your endpoints. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "port.testRoutingStarted";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            data: {
+                /**
+                 * @description The port's reference, as `GET /ports/{reference}` takes it.
+                 * @example LNP-7K2M9Q
+                 */
+                portReference?: string;
+                /**
+                 * Format: date-time
+                 * @description The cutover, when the numbers move from the losing carrier and billing starts.
+                 */
+                scheduledFor?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the numbers were due to start routing, as the port's `testFrom`.
+                 */
+                testFrom?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When they started routing.
+                 */
+                routingStartedAt?: string | null;
+                numbers?: string[];
+                /** @description The port's own `externalRef`, as you gave it in `POST /ports`. Null when it has none. */
+                externalRef?: components["schemas"]["ExternalRef"];
+                metadata?: components["schemas"]["Metadata"];
+                /**
+                 * @description The end user's number: the one the port named in `endUser`, else the end user of its trunk or Residential Line. Null when there is none.
+                 * @example 100042
+                 */
+                endUser?: string | null;
+                /**
+                 * @description The `sipUsername` of the trunk or Residential Line the numbers route to.
+                 * @example trunk123456
+                 */
+                trunk?: string | null;
+                /**
+                 * @description Whether `trunk` is a trunk or a Residential Line.
+                 * @enum {string|null}
+                 */
+                trunkType?: "trunk" | "residentialLine" | null;
             };
         };
         /** @description The delivery envelope for the `service.*` lifecycle events. The event type, not a field, says which thing happened. `data.status` is where the service ended up. `data.serviceType` tells you which surface the service belongs to, and so how to read `data.serviceId`. */
@@ -31119,10 +34521,20 @@ export interface components {
                  * @description On a `voice` event only: the trunk's `id`, which every trunk has. Absent for other service types.
                  */
                 trunkId?: string;
-                /** @description On a `data` or `voice` event only, your own reference on the service or trunk. */
+                /**
+                 * @description On a `transit` event only: the service's number, as `GET /transit/services/{serviceNumber}` takes it. Absent for other service types.
+                 * @example IPT612021859279
+                 */
+                serviceNumber?: string;
+                /** @description On a `data`, `voice`, `transit` or `colocation` event only, your own reference on the service, trunk or residential line. */
                 externalRef?: components["schemas"]["ExternalRef"];
-                /** @description On a `data` or `voice` event only, your own metadata on the service or trunk. */
+                /** @description On a `data`, `voice`, `transit` or `colocation` event only, your own metadata on the service, trunk or residential line. */
                 metadata?: components["schemas"]["Metadata"];
+                /**
+                 * @description On a `colocation` event only: the end user the service is for, by number, or null when it names none. Absent for other service types.
+                 * @example 100042
+                 */
+                endUser?: string | null;
                 /**
                  * @description Where the service ended up. `data` and `transit` services report `Live`. `voice` trunks and `colocation` services report `Active`. All four use `Suspended` and `Cancelled`.
                  * @enum {string}
@@ -31341,6 +34753,131 @@ export interface components {
                 completedAt: string;
             };
         };
+        /** @description The service the order became, or null until we fulfil it. */
+        service: {
+            /**
+             * Format: uuid
+             * @description The service's id, as `GET /colocation/services/{id}` takes it.
+             */
+            id: string;
+            serviceNumber: string;
+            /** @enum {string} */
+            state: "pending" | "active" | "suspended" | "decommissioned";
+        } | null;
+        /** @description One of your colocation orders was submitted, fulfilled or cancelled. */
+        WebhookColocationOrderEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "colocation.orderStatusChanged";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The order's id, as `GET /colocation/orders/{id}` takes it.
+                 */
+                orderId: string;
+                /**
+                 * @description Where the order is now. `submitted` when you place it, `fulfilled` when we assign its rack space and the service is created, and `cancelled` when it will not go ahead.
+                 * @enum {string}
+                 */
+                status: "submitted" | "fulfilled" | "cancelled";
+                /**
+                 * @description Where it was before. Null when the order was just placed.
+                 * @enum {string|null}
+                 */
+                previousStatus: "submitted" | null;
+                site: components["schemas"]["ColocationSiteReference"];
+                sellUnit: components["schemas"]["ColocationSellUnit"];
+                service: components["schemas"]["service"];
+                externalRef: components["schemas"]["ExternalRef"];
+                metadata: components["schemas"]["Metadata"];
+                /**
+                 * @description The end user the order is for, by number, or null when it names none.
+                 * @example 100042
+                 */
+                endUser: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the order's status changed.
+                 */
+                at: string;
+            };
+        };
+        /** @description You asked for one of your colocation services to be cancelled. */
+        WebhookColocationCancellationEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "colocation.cancellationRequested";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The service's id, as `GET /colocation/services/{id}` takes it.
+                 */
+                serviceId: string;
+                /** @description The service's number, as the portal and your invoices show it. */
+                serviceNumber: string;
+                externalRef: components["schemas"]["ExternalRef"];
+                metadata: components["schemas"]["Metadata"];
+                /**
+                 * @description The end user the service is for, by number, or null when it names none.
+                 * @example 100042
+                 */
+                endUser: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the cancellation was asked for.
+                 */
+                requestedAt: string | null;
+                /**
+                 * @description The early termination charge quoted when you asked, ex GST, in dollars. Null when none applied. We raise it when we decommission the service, for the term left on that day.
+                 * @example 300.00
+                 */
+                chargeExGst: string | null;
+                /**
+                 * @description The GST on the charge, in dollars. Null when none applied.
+                 * @example 30.00
+                 */
+                chargeGst: string | null;
+                /**
+                 * @description The charge including GST, in dollars. Null when none applied.
+                 * @example 330.00
+                 */
+                chargeIncGst: string | null;
+                /**
+                 * @description AUD when a charge applied, else null.
+                 * @enum {string|null}
+                 */
+                currency: "AUD" | null;
+                /**
+                 * Format: date
+                 * @description The day the service's contract ends. Null when no charge applied.
+                 */
+                contractEndsOn: string | null;
+            };
+        };
         /**
          * @description The delivery envelope for the `appointment.*` events. The event type, not a field, says which one it is.
          *
@@ -31387,6 +34924,18 @@ export interface components {
                 orderId?: string | null;
                 /** @description The carrier's location identifier for the premises. */
                 locationId?: string | null;
+                /**
+                 * @description Your own reference for the order the appointment belongs to, as you gave it when you placed the order. Null for an appointment not yet attached to an order.
+                 * @example YOUR-REF-1
+                 */
+                orderReference?: string | null;
+                /**
+                 * @description Your own reference for the order's service, as you gave it in `externalRef` when you placed the order, or as the service holds it now. Null when there is none.
+                 * @example CRM-SVC-1042
+                 */
+                externalRef?: string | null;
+                /** @description The service the order produced, as `/data/services` names it. Null until there is one. A connect's appointment usually comes before its service. */
+                serviceId?: string | null;
             };
         };
         /** @description An unplanned outage in an `outage.*` event: the outage as `GET /outages` publishes it, with `planned` false and `yourAffectedServiceCount` and `yourAffectedServiceTypes` added. */
@@ -31551,6 +35100,51 @@ export interface components {
                 quote: components["schemas"]["Quote"];
             };
         };
+        /** @description One of your IP transit orders was placed, or moved a step in its build. The service it becomes keeps its own life on the `service.*` events: `service.provisioned` when it goes live, `service.disconnected` when it is ceased. */
+        WebhookTransitOrderEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "transit.orderStatusChanged";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The order's id, as `GET /transit/orders/{orderId}` takes it.
+                 */
+                orderId: string;
+                /** @example TRO-7K2M9Q */
+                orderReference: string;
+                status: components["schemas"]["TransitOrderStatus"];
+                /**
+                 * @description Where it was before, as `status` reads. Null when the order was just placed.
+                 * @enum {string|null}
+                 */
+                previousStatus: "placed" | "validating" | "staging" | "awaiting_connection" | "connected" | "completed" | "exception" | "cancelled" | null;
+                /**
+                 * @description The service the order became, once we have set it up, as `GET /transit/services/{serviceNumber}` takes it.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string | null;
+                externalRef: components["schemas"]["ExternalRef"];
+                metadata: components["schemas"]["Metadata"];
+                /**
+                 * Format: date-time
+                 * @description When the order's status changed.
+                 */
+                at: string;
+            };
+        };
         /** @description The delivery for `transit.blackhole.placed`, `transit.blackhole.released` and `transit.blackhole.expired`. */
         WebhookTransitBlackholeEvent: {
             /**
@@ -31645,6 +35239,72 @@ export interface components {
                 reason?: string | null;
                 /** Format: date-time */
                 issuedAt: string | null;
+            };
+        };
+        /** @description The delivery envelope for `endUser.invoice.issued`. It covers one of your bills to an end user, sent when the bill is issued: by your end-user bill run, as an end user's final bill, or when you release a bill that was held for your approval. A held bill sends nothing until you release it. Invoices we issue to you send `invoice.issued` instead. Only for an account that bills its end users. */
+        WebhookEndUserInvoiceEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. One emit shares one id across all your endpoints. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "endUser.invoice.issued";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            data: {
+                /**
+                 * @description The bill's `id` (a ULID), matching `GET /end-users/invoices/{id}`.
+                 * @example 01jd3z6r9k2m4n8p0q5s7t1v3w
+                 */
+                invoiceId: string;
+                /** @example INV-000123 */
+                invoiceNumber: string | null;
+                /**
+                 * @description The end user the bill is for, by its number.
+                 * @example 100245
+                 */
+                endUser: string | null;
+                /**
+                 * @description Your own reference for that end user, as its `externalRef` reads. Null when you have set none.
+                 * @example CRM-CUST-7781
+                 */
+                endUserExternalRef: string | null;
+                /**
+                 * @description The bill's new charges without GST, as a dollar string.
+                 * @example 81.82
+                 */
+                totalExGst: string;
+                /**
+                 * @description The GST on the bill.
+                 * @example 8.18
+                 */
+                totalGst: string;
+                /**
+                 * @description The bill's new charges with GST. `totalExGst` plus `totalGst`.
+                 * @example 90.00
+                 */
+                totalIncGst: string;
+                /** @example AUD */
+                currency: string;
+                /**
+                 * Format: date
+                 * @description The first day the bill covers.
+                 */
+                periodStart: string | null;
+                /**
+                 * Format: date
+                 * @description The last day the bill covers.
+                 */
+                periodEnd: string | null;
+                /** Format: date-time */
+                issuedAt: string | null;
+                /**
+                 * Format: date
+                 * @description The day the bill is due. A later change to the due date sends no event.
+                 */
+                dueDate: string | null;
             };
         };
         /** @description The delivery envelope for `endUser.dispute.raised` and `endUser.dispute.decided`. They cover a dispute an end user raised on one of your bills to them, from their portal, and your decision on it, made in the portal or by API. While it is open, we do not chase the disputed amount. Disputes on our invoices to you send `dispute.raised` and `dispute.decided` instead. Only for an account that bills its end users. */
@@ -31778,6 +35438,54 @@ export interface components {
                 failureReason?: string;
             };
         };
+        /** @description The delivery for `sms.senderApproved` and `sms.senderDeclined`. */
+        WebhookSmsSenderEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. One emit shares one id across all your endpoints. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "sms.senderApproved" | "sms.senderDeclined";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The request's id, as `POST /sms/senders` returned it and `GET /sms/senders` lists it.
+                 * @example 7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e
+                 */
+                id: string;
+                /**
+                 * @description The sender, a number in E.164 format or a sender ID.
+                 * @example YourBrand
+                 */
+                sender: string;
+                /**
+                 * @description As `GET /sms/senders` reports it.
+                 * @enum {string}
+                 */
+                status: "approved" | "rejected";
+                /**
+                 * @description The end user the request is for, by its public number. Null when it is your own.
+                 * @example 100042
+                 */
+                endUser: string | null;
+                externalRef: components["schemas"]["ExternalRef"];
+                metadata: components["schemas"]["Metadata"];
+                /**
+                 * @description Why our team declined it, written for you, as the request's `declineReason`. Null on `sms.senderApproved`.
+                 * @example null
+                 */
+                reason: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the request was decided.
+                 */
+                decidedAt: string;
+            };
+        };
         /** @description The delivery for `fax.received`, `fax.sent` and `fax.failed`. It carries metadata only. It never carries the document or a link to it. */
         WebhookFaxEvent: {
             /**
@@ -31815,6 +35523,11 @@ export interface components {
                  */
                 faxPlanId: string | null;
                 /**
+                 * @description Your own `externalRef` on the plan in `faxPlanId`. Null when there is no plan, or the plan has none.
+                 * @example FAX-1042
+                 */
+                externalRef: string | null;
+                /**
                  * @description `sent` or `failed` for a sent fax. For a received fax it is `delivered`, `emailed` or `failed`. `delivered` means we kept it for the portal. `failed` means we could not pass it on, and `failureReason` says why.
                  * @example sent
                  */
@@ -31826,6 +35539,54 @@ export interface components {
                  * @description When the fax was received or sent.
                  */
                 at: string;
+            };
+        };
+        /** @description The delivery for `fax.planOpened` and `fax.planClosed`. Only your own endpoints get these. An endpoint an end user made with their own key does not. */
+        WebhookFaxPlanEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. One emit shares one id across all your endpoints. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "fax.planOpened" | "fax.planClosed";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The plan's id, as `GET /fax/plans/{planId}` reads it. An endpoint filtered to services matches it in `serviceIds`.
+                 */
+                faxPlanId: string;
+                /** @enum {string} */
+                kind: "bundle" | "service";
+                /**
+                 * @description `open` on `fax.planOpened`, and `closed` on `fax.planClosed`.
+                 * @enum {string}
+                 */
+                status: "open" | "closed";
+                /**
+                 * @description The number of the end user the plan is for, or null when it is your own. An endpoint filtered to that end user gets the event.
+                 * @example 100245
+                 */
+                endUser: string | null;
+                externalRef: components["schemas"]["ExternalRef"];
+                metadata: components["schemas"]["Metadata"];
+                /**
+                 * @description The numbers on the plan, as E.164 digits. On `fax.planClosed`, the numbers it held just before it closed. They are off it now.
+                 * @example [
+                 *       "61299990001"
+                 *     ]
+                 */
+                numbers: string[];
+                /** Format: date */
+                openedOn: string;
+                /**
+                 * Format: date
+                 * @description The day the plan closed. Null while it is open.
+                 */
+                closedOn: string | null;
             };
         };
         /** @description The delivery envelope for `account.suspended` and `account.reinstated`. They are about your own account. While it is suspended, writes through this API answer `403`. Webhooks keep coming. */
@@ -31997,6 +35758,116 @@ export interface components {
                 orderId: string | null;
                 /** Format: date-time */
                 usedAt: string;
+            };
+        };
+        /** @description The delivery for `vpn.userReady` and `vpn.userRemoved`. A VPN user's profile is ready to download, or the user was removed. `data` names the user as `GET /vpn/users/{id}` does, with your own `externalRef` and `metadata`. For `vpn.userReady`, `resourceUrl` is that read. A removed user has no read, so its `resourceUrl` is null. */
+        WebhookVpnUserEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "vpn.userReady" | "vpn.userRemoved";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The user's id, as `POST /vpn/users` answered it.
+                 */
+                id: string;
+                /** @example Jane Citizen */
+                displayName: string | null;
+                /**
+                 * @description `active` for `vpn.userReady`. `revoked` for `vpn.userRemoved`: the user is gone and its certificate is revoked.
+                 * @enum {string}
+                 */
+                state: "provisioning" | "active" | "suspended" | "revoked";
+                /** @description The user's group. Null when it has none. */
+                group: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /**
+                 * @description The number of the end user the user is for. Null when none.
+                 * @example 100042
+                 */
+                endUser: string | null;
+                externalRef: components["schemas"]["ExternalRef"];
+                metadata: components["schemas"]["Metadata"];
+                /** @description Whether `GET /vpn/users/{id}/profile` gives a link now. Always true for `vpn.userReady`, and false for `vpn.userRemoved`. */
+                profileReady: boolean;
+                /**
+                 * Format: date-time
+                 * @description When the profile became ready, or the user was removed.
+                 */
+                at: string;
+            };
+        };
+        /** @description The delivery for `vpn.userOrderDropped`. A `POST /vpn/users` order that answered `202` was dropped before its users were made, because our staff suspended your account or the end user in between. `data` names each user by the `id` the `202` answered with, with the `externalRef` and `metadata` you sent for it. The users were never made, so there is no read and `resourceUrl` is null. */
+        WebhookVpnUserOrderDroppedEvent: {
+            /**
+             * Format: uuid
+             * @description Unique for each event we emit. Use it to deduplicate.
+             */
+            eventId: string;
+            /** @enum {string} */
+            eventType: "vpn.userOrderDropped";
+            /** Format: date-time */
+            occurredAt: string;
+            sequence: components["schemas"]["sequence"];
+            apiVersion?: components["schemas"]["apiVersion"];
+            livemode?: components["schemas"]["livemode"];
+            test?: components["schemas"]["test"];
+            accountId?: components["schemas"]["accountId"];
+            resourceUrl?: components["schemas"]["resourceUrl"];
+            data: {
+                /** @description The users the order would have made. Each `id` reads `404` and always will. Their charges never start. */
+                users: {
+                    /**
+                     * Format: uuid
+                     * @description The user's id, as `POST /vpn/users` answered it.
+                     */
+                    id: string;
+                    /** @example Jane Citizen */
+                    displayName: string;
+                    externalRef: components["schemas"]["ExternalRef"];
+                    metadata: components["schemas"]["Metadata"];
+                }[];
+                /** @description The group the users were ordered in. */
+                group: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /**
+                 * @description The number of the end user the users were for. Null when none.
+                 * @example 100042
+                 */
+                endUser: string | null;
+                /**
+                 * @description Why the order was dropped. `accountSuspended`: our staff suspended your account. `endUserSuspended`: our staff suspended the end user the users were for. `externalRefTaken`: another VPN user on your account took the user's `externalRef` while the order waited; only those users are named, and the rest of the order is made.
+                 * @enum {string}
+                 */
+                reason: "accountSuspended" | "endUserSuspended" | "externalRefTaken";
+                /**
+                 * @description The reason in words, as the order's own `409` would say it.
+                 * @example Check Networks has suspended this end user. Contact support to have it lifted.
+                 */
+                message: string;
+                /**
+                 * Format: date-time
+                 * @description When the order was dropped.
+                 */
+                at: string;
             };
         };
     };
@@ -33727,7 +37598,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         result?: {
-                            /** @description One array for each product type your account has access to. */
+                            /** @description One array for each product range your account has access to, by the range's name. To group by what a product is, use each row's `family`. */
                             products?: {
                                 [key: string]: components["schemas"]["PricingItem"][];
                             };
@@ -34190,6 +38061,101 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_data_interconnects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Every interconnect on your account, oldest first. */
+                        results: components["schemas"]["Interconnect"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_data_interconnect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The interconnect's `id`. */
+                interconnectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["Interconnect"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_data_interconnect_tag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The interconnect's `id`. */
+                interconnectId: string;
+                /**
+                 * @description The tag (VLAN id) to check.
+                 * @example 150
+                 */
+                tag: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["InterconnectTagCheck"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -34940,15 +38906,21 @@ export interface operations {
                     handoff?: string;
                     /**
                      * @description The inner VLAN (C-Tag) to use for this service, if you want
-                     *     to pick it. It only has to be unused on the handoff it lands
-                     *     on.
+                     *     to pick it. It is refused when it is reserved or in use on the
+                     *     handoff it lands on, as
+                     *     `GET /data/interconnects/{interconnectId}/tags/{tag}` answers.
+                     *     If another of your pending orders has already chosen it, it
+                     *     is accepted with a warning in `warnings`: the service built
+                     *     first keeps the tag, and the other is refused when it is
+                     *     built.
                      *
                      *     If you leave it out, we allocate the next free one and return
                      *     it to you.
                      *
                      *     Either way, we allocate the tags as soon as you ask, not when
                      *     the carrier finishes. You can configure your own side
-                     *     immediately, and no other order can take the tag meanwhile.
+                     *     immediately, and a tag we allocate is never given to another
+                     *     order meanwhile.
                      */
                     cTag?: number;
                 };
@@ -35612,6 +39584,323 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    post_data_service_disconnect: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /**
+                 * @description The service's product reference (PRI, Opticomm product) or service reference (AVC, OAC).
+                 * @example PRI000123456789
+                 */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date
+                     * @description The day the service ceases, `YYYY-MM-DD`, from today to 90 days ahead. Today when absent.
+                     * @example 2026-12-01
+                     */
+                    ceaseOn?: string | null;
+                    /**
+                     * @description Accept the early termination charge on a service still in contract.
+                     * @default false
+                     */
+                    acknowledgeEarlyTermination?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The disconnect is placed with the carrier, or booked for `ceaseOn`. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @description The cease order's id, on GET /data/orders/{id}. Null for a booked disconnect. */
+                            orderId: string | null;
+                            /** @description Link to the order on the Check Networks API. */
+                            href: string | null;
+                            /** @enum {string} */
+                            type: "Disconnect";
+                            /**
+                             * @description `InProgress` when the carrier has the cease now. `Scheduled` when it is booked for `ceaseOn`.
+                             * @enum {string}
+                             */
+                            status: "InProgress" | "Scheduled";
+                            /** @description The service's product reference. */
+                            service: string;
+                            /** Format: date */
+                            ceaseOn: string;
+                            bookedChange: components["schemas"]["BookedChangeRef"];
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_data_service_speed_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The service's product reference (PRI, Opticomm product) or service reference (AVC, OAC).
+                 * @example PRI000123456789
+                 */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /**
+                             * @description The service's product reference.
+                             * @example PRI000123456789
+                             */
+                            id: string;
+                            /** @description The bandwidth product the service is on now. */
+                            currentBandwidthProductSku: string | null;
+                            /** @description Whether any speed change is offered. */
+                            offered: boolean;
+                            /** @description Why no speed change is offered. Null when one is. */
+                            notOfferedReason: string | null;
+                            /** @example AUD */
+                            currency: string;
+                            options: {
+                                /** @description The value to send to `POST /data/services/{ref}/speed-change`. */
+                                bandwidthProductSku: string;
+                                /** @description Our product's name, as the order form shows it. */
+                                name: string;
+                                /** @description False when the service has no plan on its bill to price the change from. The money fields are then null. */
+                                priced: boolean;
+                                monthlyPriceExGst: string | null;
+                                monthlyPriceGst: string | null;
+                                monthlyPriceIncGst: string | null;
+                                currentMonthlyPriceExGst: string | null;
+                                currentMonthlyPriceGst: string | null;
+                                currentMonthlyPriceIncGst: string | null;
+                                /**
+                                 * @description The new price less the current one. Negative for a lower plan.
+                                 * @example -20.00
+                                 */
+                                monthlyChangeExGst: string | null;
+                                monthlyChangeGst: string | null;
+                                monthlyChangeIncGst: string | null;
+                                /** @description The early termination charge a lower plan inside the term bills when the change completes. `0.00` otherwise. */
+                                earlyTerminationChargeExGst: string | null;
+                                earlyTerminationChargeGst: string | null;
+                                earlyTerminationChargeIncGst: string | null;
+                                isDowngrade: boolean | null;
+                                /** @description Whether the service is inside its contract term. */
+                                inTerm: boolean | null;
+                                /** Format: date */
+                                termEndsOn: string | null;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    post_data_service_speed_change: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /**
+                 * @description The service's product reference (PRI, Opticomm product) or service reference (AVC, OAC).
+                 * @example PRI000123456789
+                 */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description The speed to change to, from GET /data/services/{ref}/speed-change.
+                     * @example NBN-BW-TC4-L2-100_40-FTP
+                     */
+                    bandwidthProductSku: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The speed change is placed with the carrier. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @description The Modify order's id, on GET /data/orders/{id}. */
+                            orderId: string | null;
+                            /** @description Link to the order on the Check Networks API. */
+                            href: string | null;
+                            /** @enum {string} */
+                            type: "Modify";
+                            /** @enum {string} */
+                            status: "InProgress";
+                            /** @description The service's product reference. */
+                            service: string;
+                            bandwidthProductSku: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    post_data_service_suspend: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The service's product reference (PRI, Opticomm product) or service reference (AVC, OAC).
+                 * @example PRI000123456789
+                 */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Why the service is suspended. Recorded against the service.
+                     * @example End user has not paid
+                     */
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The service is suspended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataServiceSuspensionResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    post_data_service_resume: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The service's product reference (PRI, Opticomm product) or service reference (AVC, OAC).
+                 * @example PRI000123456789
+                 */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description Why the suspension is lifted. Recorded against the service.
+                     * @example End user has paid
+                     */
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The suspension is lifted. Check `status`, which stays Suspended while the account is unpaid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataServiceSuspensionResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
@@ -37840,6 +42129,240 @@ export interface operations {
             404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    list_enterprise_ethernet_orders: {
+        parameters: {
+            query?: {
+                /** @description Only orders in this state. */
+                status?: "submitted" | "accepted" | "placed" | "complete" | "rejected" | "cancelled";
+                /** @description Only orders placed on this quote. */
+                quoteId?: string;
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Send a whole number from `1` to `200`. The default is `50`. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`. We never reduce or round it. */
+                perPage?: components["parameters"]["PerPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of orders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        results: components["schemas"]["EnterpriseEthernetOrder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    create_enterprise_ethernet_order: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description One of your in-date quotes for the premises, from `GET /nbn/quotes`.
+                     * @example EEQ-0003442570
+                     */
+                    quoteId: string;
+                    /**
+                     * @description The premises' NBN location id. The quote must be for it.
+                     * @example LOC000123456789
+                     */
+                    locId: string;
+                    /**
+                     * @description The business end user the service is for, by its public number.
+                     * @example 100042
+                     */
+                    endUser: string;
+                    /** @enum {string} */
+                    classOfService: "Low" | "High";
+                    /**
+                     * @description In Mbps.
+                     * @enum {integer}
+                     */
+                    bandwidth: 250 | 500 | 1000;
+                    /**
+                     * @description The contract term, in months.
+                     * @enum {integer}
+                     */
+                    term: 24 | 36;
+                    /** @enum {string} */
+                    restorationSla: "Standard - 12 (Business Hours)" | "Premium - 12 (24/7)" | "Premium - 8 (24/7)" | "Premium - 4 (24/7)";
+                    /**
+                     * @description The preferred mounting of the carrier's device.
+                     * @enum {string}
+                     */
+                    mounting: "Rack" | "Wall";
+                    /** @enum {string} */
+                    powerSupply1: "AC (240V)" | "DC (-48V)";
+                    /**
+                     * @description Leave it out when no second supply is needed.
+                     * @enum {string|null}
+                     */
+                    powerSupply2?: "AC (240V)" | "DC (-48V)" | null;
+                    /**
+                     * @description The handoff, copper or fibre.
+                     * @enum {string}
+                     */
+                    interfaceType: "1000Base-T (Copper)" | "1000Base-LX (Fibre)" | "10GBase-LR (Fibre)";
+                    siteContact: {
+                        name: string;
+                        /** Format: email */
+                        email: string;
+                        phone: string;
+                    };
+                    siteAccess?: {
+                        /** @default false */
+                        inductionRequired?: boolean;
+                        /** @default false */
+                        securityClearance?: boolean;
+                        /** @default false */
+                        heritageSite?: boolean;
+                        /** @description The trading name at the premises. */
+                        tradingName?: string | null;
+                        /** @description Access notes for the installer. */
+                        notes?: string | null;
+                    };
+                    /** @description Your own reference for the order. */
+                    orderReference?: string | null;
+                    notes?: string | null;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description The order, waiting for our staff. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["EnterpriseEthernetOrder"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_enterprise_ethernet_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's id, as `POST /nbn/enterprise-ethernet/orders` and `order.statusChanged` give it. */
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["EnterpriseEthernetOrder"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_enterprise_ethernet_price: {
+        parameters: {
+            query: {
+                quoteId: string;
+                classOfService: "Low" | "High";
+                /** @description In Mbps. */
+                bandwidth: 250 | 500 | 1000;
+                /** @description In months. */
+                term: 24 | 36;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            quoteId: string;
+                            /** @enum {string} */
+                            classOfService: "Low" | "High";
+                            /** @enum {integer} */
+                            bandwidth: 250 | 500 | 1000;
+                            /** @enum {integer} */
+                            term: 24 | 36;
+                            /** @example NBN_EE_LOW_R1_R3_500_36M_CBD */
+                            productSku: string;
+                            productName: string;
+                            /** @enum {string} */
+                            currency: "AUD";
+                            /** @example 1250.00 */
+                            monthlyExGst: string;
+                            /** @example 0.00 */
+                            setupExGst: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -41820,6 +46343,11 @@ export interface operations {
                     externalRef?: components["schemas"]["ExternalRef"];
                     /** @description Your own metadata, set on each number the order allocates. */
                     metadata?: components["schemas"]["MetadataInput"];
+                    /**
+                     * @description The end user the numbers are for, by its public number. Each number the order allocates is tagged to them. A spare order takes one too. A trunk or Residential Line that belongs to another end user is a 422 on `endUser`. So is a number that is not one of your end users, or an archived one.
+                     * @example 100042
+                     */
+                    endUser?: string;
                 };
             };
         };
@@ -42342,6 +46870,10 @@ export interface operations {
     list_fax_plans: {
         parameters: {
             query?: {
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description Only the plans of this end user, by its public number. A number that is not one of your end users is a 422, not an empty list. */
+                endUser?: string;
                 /** @description Which plans to return: `open`, `closed` or `all`. `open` is the default. Send `open,closed` for both. Case does not matter. Any other value is `422`. */
                 status?: ("open" | "closed" | "all")[];
                 /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
@@ -42422,6 +46954,8 @@ export interface operations {
                      * @example 100245
                      */
                     endUser?: string;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
                 };
             };
         };
@@ -42518,6 +47052,54 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    update_fax_plan: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The fax plan's ID.
+                 * @example 9b2f6c1e-3a47-4d0b-8a55-2f0d6f6f2c11
+                 */
+                planId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description The plan, as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["FaxPlan"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -43451,6 +48033,651 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    list_transit_offerings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offerings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: components["schemas"]["TransitOffering"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    list_transit_asn_contacts: {
+        parameters: {
+            query: {
+                /**
+                 * @description Your AS number.
+                 * @example 64500
+                 */
+                asn: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The contacts the code may go to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: {
+                            /** @description The contact's id, as `POST /transit/asn-proofs` takes it in `contactId`. */
+                            id: string;
+                            /**
+                             * @description The contact's email address, masked.
+                             * @example n***@ex***.net
+                             */
+                            masked: string;
+                            /** @description The records that list it, the registry's or PeeringDB's. */
+                            sources: string[];
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    send_transit_asn_proof: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example 64500 */
+                    asn: number;
+                    /** @description The contact's `id`, from `GET /transit/asn-contacts`. */
+                    contactId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The code was sent. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitAsnProof"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    check_transit_asn_proof: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The proof's `id`, from `POST /transit/asn-proofs`.
+                 * @example 812
+                 */
+                proofId: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The code from the email. */
+                    code: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The outcome of the try. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @example 812 */
+                            id: number;
+                            /** @description True when the code was right. Give the `id` as `asnProofId` on `POST /transit/orders`. */
+                            verified: boolean;
+                            /** @enum {string} */
+                            outcome: "verified" | "wrong" | "expired" | "tries" | "used" | "replaced" | "unsent";
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    list_transit_orders: {
+        parameters: {
+            query?: {
+                /** @description Only orders in this status, or one of several, comma-separated. */
+                status?: string;
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description `createdAt` or `updatedAt`, `-` in front for descending. */
+                sort?: "createdAt" | "-createdAt" | "updatedAt" | "-updatedAt";
+                /** @description Only rows whose searchable fields contain this text, ignoring case. Each list's description names the fields it searches. Send at most 100 characters. A longer value is refused with `422 - validation_failed`. */
+                q?: components["parameters"]["Q"];
+                /**
+                 * @description Only rows created at or after this time. Send an ISO 8601 date or date-time. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01
+                 */
+                createdFrom?: components["parameters"]["CreatedFrom"];
+                /**
+                 * @description Only rows created at or before this time. Send an ISO 8601 date or date-time. A date alone includes the whole of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-30
+                 */
+                createdTo?: components["parameters"]["CreatedTo"];
+                /**
+                 * @description Only rows changed at or after this time. Send an ISO 8601 date or date-time, such as `2026-11-01` or `2026-11-01T09:00:00Z`. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01T09:00:00Z
+                 */
+                updatedSince?: components["parameters"]["UpdatedSince"];
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Send a whole number from `1` to `200`. The default is `50`. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`. We never reduce or round it. */
+                perPage?: components["parameters"]["PerPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of orders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        results: components["schemas"]["TransitOrder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    create_transit_order: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description The delivery option's `id`, from `GET /transit/offerings`.
+                     */
+                    offeringId: string;
+                    /** @enum {string} */
+                    mode: "static" | "bgp";
+                    /** @example 500 */
+                    commitMbps: number;
+                    /**
+                     * @default none
+                     * @enum {string}
+                     */
+                    burstPolicy?: "none" | "burst_95th";
+                    /**
+                     * @description For a static order, the size of the IPv4 assignment. Required when `mode` is `static`.
+                     * @enum {string|null}
+                     */
+                    requestedPrefixV4?: "/31" | "/29" | "/28" | null;
+                    /**
+                     * @description For a BGP order, your public AS number. Required when `mode` is `bgp`.
+                     * @example 64500
+                     */
+                    peerAsn?: number | null;
+                    /** @description For a BGP order, the AS-SET we filter your routes on, such as `AS-EXAMPLE` or `AS64500:AS-CUSTOMERS`. */
+                    asSet?: string | null;
+                    /**
+                     * @description For a BGP order with no AS-SET, the prefixes you will announce.
+                     * @example [
+                     *       "198.51.100.0/24"
+                     *     ]
+                     */
+                    prefixes?: string[] | null;
+                    /**
+                     * @description For a BGP order, the routes we send you. `full` is the full table, `default` a default route only, `partial` our customers' and peering routes.
+                     * @default full
+                     * @enum {string}
+                     */
+                    exportPolicy?: "full" | "default" | "partial";
+                    /**
+                     * @description For a BGP order, the `id` of the proof that passed for `peerAsn`.
+                     * @example 812
+                     */
+                    asnProofId?: number | null;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description The order, placed and building. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitOrder"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    get_transit_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The order's `id`. */
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitOrder"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    list_transit_services: {
+        parameters: {
+            query?: {
+                /** @description Only services in this state, or one of several, comma-separated. */
+                state?: string;
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description `createdAt` or `updatedAt`, `-` in front for descending. */
+                sort?: "createdAt" | "-createdAt" | "updatedAt" | "-updatedAt";
+                /** @description Only rows whose searchable fields contain this text, ignoring case. Each list's description names the fields it searches. Send at most 100 characters. A longer value is refused with `422 - validation_failed`. */
+                q?: components["parameters"]["Q"];
+                /**
+                 * @description Only rows created at or after this time. Send an ISO 8601 date or date-time. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01
+                 */
+                createdFrom?: components["parameters"]["CreatedFrom"];
+                /**
+                 * @description Only rows created at or before this time. Send an ISO 8601 date or date-time. A date alone includes the whole of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-30
+                 */
+                createdTo?: components["parameters"]["CreatedTo"];
+                /**
+                 * @description Only rows changed at or after this time. Send an ISO 8601 date or date-time, such as `2026-11-01` or `2026-11-01T09:00:00Z`. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01T09:00:00Z
+                 */
+                updatedSince?: components["parameters"]["UpdatedSince"];
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Send a whole number from `1` to `200`. The default is `50`. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`. We never reduce or round it. */
+                perPage?: components["parameters"]["PerPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of services. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        results: components["schemas"]["TransitService"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_transit_service: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitService"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    delete_transit_service: {
+        parameters: {
+            query?: {
+                /** @description Accept the early termination charge on a service still in contract. */
+                acknowledgeEarlyTermination?: boolean;
+            };
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cease is submitted. The service, which we take down shortly. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitService"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_transit_bgp_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitBgpSession"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    show_transit_bgp_password: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The password. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @example IPT612021859279 */
+                            serviceNumber: string;
+                            /** @description The session password. */
+                            password: string;
+                            /** Format: date-time */
+                            shownAt: string;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_transit_traffic: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The month, `YYYY-MM`.
+                 * @example 2026-11
+                 */
+                period?: string;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The month's traffic. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitTraffic"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_transit_cease_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The IP transit service's number.
+                 * @example IPT612021859279
+                 */
+                serviceNumber: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quote. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["TransitCeaseQuote"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     list_transit_blackholes: {
         parameters: {
             query?: {
@@ -43824,6 +49051,8 @@ export interface operations {
                              * @description When the message last changed, which is its status, in UTC.
                              */
                             updatedAt?: string | null;
+                            chargeExGst?: components["schemas"]["SmsChargeExGst"];
+                            chargeProvisional?: components["schemas"]["SmsChargeProvisional"];
                         }[];
                     };
                     "text/csv": string;
@@ -44107,6 +49336,8 @@ export interface operations {
                              * @description When the message last changed (its status), in UTC.
                              */
                             updatedAt?: string | null;
+                            chargeExGst?: components["schemas"]["SmsChargeExGst"];
+                            chargeProvisional?: components["schemas"]["SmsChargeProvisional"];
                         }[];
                     };
                     "text/csv": string;
@@ -45813,7 +51044,7 @@ export interface operations {
                 /** @description Only end users with this status. Left out lists active and suspended ones. */
                 status?: "active" | "suspended" | "archived" | "all";
                 q?: string;
-                /** @description Only the end user with exactly this reference of yours. */
+                /** @description Only the end user with exactly this reference of yours. A reference is unique on your account, so this lists one end user at most. Archived end users are left out unless `status` asks for them. */
                 externalRef?: string;
                 page?: number;
                 perPage?: number;
@@ -47641,9 +52872,9 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    kind: "dataService" | "trunk" | "number";
+                    kind: "dataService" | "trunk" | "residentialLine" | "number";
                     /**
-                     * @description A data service's service reference, a trunk's SIP username, or a number.
+                     * @description A data service's service reference, a trunk's or Residential Line's SIP username, or a number.
                      * @example AVC000123456789
                      */
                     reference: string;
@@ -48439,6 +53670,99 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    get_end_user_portal_icon: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    put_end_user_portal_icon: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    icon: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The branding, with the new icon. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["PortalBranding"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    delete_end_user_portal_icon: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     get_end_user_portal_domain: {
         parameters: {
             query?: never;
@@ -48781,6 +54105,8 @@ export interface operations {
                     contactUrl?: string | null;
                     contactPostalAddress?: string | null;
                     hours?: string | null;
+                    /** Format: uri */
+                    outageProceduresUrl?: string | null;
                 };
             };
         };
@@ -48838,6 +54164,104 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    list_charges: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only charges of this type. Name several by separating them with commas. Any other value answers `422`.
+                 * @example early_termination,port
+                 */
+                type?: string;
+                /**
+                 * @description `pending`, `invoiced` or `cancelled`. Name several by separating them with commas.
+                 * @example pending
+                 */
+                status?: string;
+                /** @description Only charges for this kind of service, as `serviceType` names it. */
+                serviceType?: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
+                /**
+                 * @description Only charges for this service, as `serviceId` names it. With `serviceType`, only that kind of service is looked for.
+                 * @example AVC000123456789
+                 */
+                service?: string;
+                /** @description Only charges for the service holding this reference of yours. */
+                externalRef?: string;
+                /**
+                 * @description Only charges for this end user's services, by the end user's number. An unknown number answers `422`.
+                 * @example 100042
+                 */
+                endUser?: string;
+                /** @description Only charges raised on or after this day (YYYY-MM-DD), in your billing time zone or the `CN-Time-Zone` you send. */
+                raisedFrom?: string;
+                /** @description Only charges raised on or before this day (YYYY-MM-DD). The whole day is included. */
+                raisedTo?: string;
+                /** @description Only the charges this issued invoice carries, by its `id`. An id that is not one of your invoices matches nothing. */
+                invoiceId?: string;
+                page?: number;
+                perPage?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of charges. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total?: number;
+                        page?: number;
+                        perPage?: number;
+                        results?: components["schemas"]["OneOffCharge"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_charge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The charge's `id`, as `GET /account/charges` and `charge.raised` give it.
+                 * @example 6f1d2c3b-4a59-4e68-9d7c-8b0a1f2e3d4c
+                 */
+                chargeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The charge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["OneOffCharge"];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -49427,7 +54851,7 @@ export interface operations {
                 "application/json": {
                     services: {
                         /** @enum {string} */
-                        serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                        serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                         /** @example AVC000123456789 */
                         serviceRef: string;
                     }[];
@@ -49482,7 +54906,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                 /** @description The service's reference, as invoice lines' `serviceRef`. */
                 serviceRef: string;
             };
@@ -49517,7 +54941,7 @@ export interface operations {
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
             };
             path: {
-                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                 /** @description The service's reference, as invoice lines' `serviceRef`. */
                 serviceRef: string;
             };
@@ -51413,7 +56837,7 @@ export interface operations {
                 "application/json": {
                     services: {
                         /** @enum {string} */
-                        serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                        serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                         serviceRef: string;
                     }[];
                 };
@@ -51473,7 +56897,7 @@ export interface operations {
             path: {
                 /** @description The end user's number. */
                 endUser: string;
-                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                 serviceRef: string;
             };
             cookie?: never;
@@ -51509,7 +56933,7 @@ export interface operations {
             path: {
                 /** @description The end user's number. */
                 endUser: string;
-                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user";
+                serviceType: "data_service" | "trunk" | "fax_plan" | "transit_service" | "vpn_user" | "residential_line" | "colocation_service" | "vpn_group" | "number" | "port";
                 serviceRef: string;
             };
             cookie?: never;
@@ -53918,6 +59342,78 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    get_trunk_plan_change_preview: {
+        parameters: {
+            query: {
+                /** @description The plan, as `type` on `PATCH /trunks/{username}`. */
+                type: "payg" | "ultimate";
+                /** @description The Ultimate channel count. Required to move onto Ultimate. On a trunk already on Ultimate it defaults to the channels it has. */
+                channels?: number;
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description The trunk's `id`, or its SIP digest username.
+                 * @example 784512
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["VoicePlanChangePreview"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_trunk_cancel_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The trunk's `id`, or its SIP digest username.
+                 * @example 784512
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quote. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["VoiceCancelQuote"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     reveal_trunk_credential: {
         parameters: {
             query?: never;
@@ -54354,6 +59850,10 @@ export interface operations {
         parameters: {
             query?: {
                 status?: "draft" | "pending" | "completed" | "failed" | "cancelled";
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description Only the orders for this end user, by its public number: the orders that named it in `endUser`, and those that named none on one of its trunks. A number that is not one of your end users is a 422, not an empty list. */
+                endUser?: string;
                 page?: number;
                 perPage?: number;
             };
@@ -54498,6 +59998,10 @@ export interface operations {
                 number?: string;
                 /** @description `true` for only the ports that need a person to look at them (see `attention`). */
                 needsAttention?: "true" | "false";
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description Only the ports for this end user, by its public number: the ports that named it in `endUser`, and those that named none on one of its trunks or Residential Lines. A number that is not one of your end users is a 422, not an empty list. */
+                endUser?: string;
                 /** @description Bulk export format. Leave it out for paged JSON. `csv` or `ndjson` streams every matching port as a download. */
                 format?: "csv" | "ndjson";
                 /** @description Page number to retrieve. Defaults to `1`. */
@@ -54607,6 +60111,53 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    update_port: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The port's reference. A port on another account answers 404, as an unknown reference does.
+                 * @example LNP-7K2M9Q
+                 */
+                reference: components["parameters"]["PortReferencePath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: date-time
+                     * @example 2026-01-13T09:00:00+10:00
+                     */
+                    testFrom?: string | null;
+                    /**
+                     * Format: date
+                     * @example 2026-01-14
+                     */
+                    preferredCutoverOn?: string;
+                    cutoverAsap?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PortResult"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     confirm_port_verification_code: {
         parameters: {
             query?: never;
@@ -54673,7 +60224,6 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
-            501: components["responses"]["NotInSandbox"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -55168,7 +60718,12 @@ export interface operations {
     };
     list_sms_senders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description Only the senders of this end user, by its public number: the senders they asked for and the mobile numbers they hold. A number that is not one of your end users is a 422, not an empty list. A key limited to one end user always lists its own. */
+                endUser?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -55188,6 +60743,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -55219,6 +60775,13 @@ export interface operations {
                      * @example Appointment reminders for our clinics.
                      */
                     notes?: string | null;
+                    /**
+                     * @description The end user the sender is for, by its public number. It must be one of your end users, and not archived. Any other number is a 422. Leave it out, or send null, to ask for your own.
+                     * @example 100042
+                     */
+                    endUser?: string | null;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
                 };
             };
         };
@@ -55386,7 +60949,6 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
-            501: components["responses"]["NotInSandbox"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -55540,6 +61102,69 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    receive_sandbox_test_fax: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description One of your numbers on a fax plan.
+                     * @example 61755501234
+                     */
+                    number: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The test fax is on its way. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /**
+                             * Format: uuid
+                             * @description The fax's id once it arrives, for `GET /fax/documents/{id}`.
+                             */
+                            faxId: string;
+                            /**
+                             * @description Your number the fax arrives on.
+                             * @example 61755501234
+                             */
+                            number: string;
+                            /**
+                             * @description The number the test fax comes from.
+                             * @example 61255500199
+                             */
+                            remoteNumber: string;
+                            /** @enum {string} */
+                            status: "queued";
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     get_account_allowed_countries: {
         parameters: {
             query?: never;
@@ -55655,6 +61280,8 @@ export interface operations {
     list_residential_lines: {
         parameters: {
             query?: {
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
                 /** @description Only the lines of this end user, by its public number. A number that is not one of your end users is a 422, not an empty list. */
                 endUser?: string;
                 /** @description Page number to retrieve. Defaults to `1`. */
@@ -55723,6 +61350,8 @@ export interface operations {
                      * @example 100042
                      */
                     endUser?: string | null;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
                 };
             };
         };
@@ -55791,6 +61420,46 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    delete_residential_line: {
+        parameters: {
+            query?: {
+                /** @description Accept the early termination charge on a line still in contract. */
+                acknowledgeEarlyTermination?: boolean;
+            };
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line is cancelled. The response has no body. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     update_residential_line: {
         parameters: {
             query?: never;
@@ -55814,12 +61483,132 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    plan: "payg" | "ultimate";
+                    plan?: "payg" | "ultimate";
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
+                    /**
+                     * @description The end user to give the line to, by its public number. Null takes the line back from its end user.
+                     * @example 100042
+                     */
+                    endUser?: string | null;
                 };
             };
         };
         responses: {
-            /** @description The line, on its new plan. */
+            /** @description The line, as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["ResidentialLine"];
+                        /** @description What the plan change bills. Present only when the request changed the plan. */
+                        planChange?: components["schemas"]["VoicePlanChangePreview"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_residential_line_cancel_quote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The quote. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["VoiceCancelQuote"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_residential_line_plan_change_preview: {
+        parameters: {
+            query: {
+                /** @description The plan, as `plan` on `PATCH /residential-lines/{username}`. */
+                plan: "payg" | "ultimate";
+            };
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["VoicePlanChangePreview"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    suspend_residential_line: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line, suspended. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55836,6 +61625,196 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    resume_residential_line: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line, active. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["ResidentialLine"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    reveal_residential_line_credential: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line's SIP credential. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["TrunkCredential"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    rotate_residential_line_credential: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line's SIP credential with its new password. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["TrunkCredential"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_residential_line_registration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username, as call records and numbers name it in `trunk`. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line's live registration status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: {
+                            /**
+                             * @description The line's SIP username.
+                             * @example r800321-3fa9c1
+                             */
+                            username?: string | null;
+                            /**
+                             * @description Whether the line currently has at least one active SIP registration.
+                             * @example true
+                             */
+                            registered?: boolean;
+                            /** @description The line's currently active SIP registrations. */
+                            registrations?: {
+                                /**
+                                 * @description The SIP Address of Record the registration is bound to.
+                                 * @example r800321-3fa9c1@sip.checknetworks.tel
+                                 */
+                                aor?: string;
+                                /**
+                                 * @description The registered SIP contact URI.
+                                 * @example sip:r800321-3fa9c1@203.0.113.10:5060
+                                 */
+                                contact?: string;
+                                /**
+                                 * @description The source address the REGISTER was received from.
+                                 * @example 203.0.113.10
+                                 */
+                                sourceIp?: string;
+                                /**
+                                 * @description The registering device's SIP User-Agent.
+                                 * @example MyATA/1.2
+                                 */
+                                userAgent?: string;
+                                /**
+                                 * Format: date-time
+                                 * @description When this registration expires.
+                                 */
+                                expiresAt?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -56354,6 +62333,14 @@ export interface operations {
             query?: {
                 /** @description Only rows whose searchable fields contain this text, ignoring case. Each list's description names the fields it searches. Send at most 100 characters. A longer value is refused with `422 - validation_failed`. */
                 q?: components["parameters"]["Q"];
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /**
+                 * @description Only the services of this end user, by its public number (the
+                 *     `endUser` each service returns). A number that is not one of your
+                 *     end users is a 422, not an empty list.
+                 */
+                endUser?: string;
                 /** @description `createdAt` or `updatedAt`, `-` in front for descending. */
                 sort?: "createdAt" | "-createdAt" | "updatedAt" | "-updatedAt";
                 /**
@@ -56429,6 +62416,92 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    delete_colocation_service: {
+        parameters: {
+            query?: {
+                /** @description Accept the early termination charge on a service still in contract. */
+                acknowledgeEarlyTermination?: boolean;
+            };
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The colocation service's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request is recorded. The service, still live, with `cancellationRequestedAt` set. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["ColocationService"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    update_colocation_service: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The colocation service's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description The service, as it now stands. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["ColocationService"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -56571,6 +62644,68 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    list_colocation_orders: {
+        parameters: {
+            query?: {
+                /** @description Only orders in this status, or one of several, comma-separated. */
+                status?: string;
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /**
+                 * @description Only the orders for this end user, by its public number (the
+                 *     `endUser` each order returns). A number that is not one of your end
+                 *     users is a 422, not an empty list.
+                 */
+                endUser?: string;
+                /** @description `createdAt` or `updatedAt`, `-` in front for descending. */
+                sort?: "createdAt" | "-createdAt" | "updatedAt" | "-updatedAt";
+                /**
+                 * @description Only rows created at or after this time. Send an ISO 8601 date or date-time. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01
+                 */
+                createdFrom?: components["parameters"]["CreatedFrom"];
+                /**
+                 * @description Only rows created at or before this time. Send an ISO 8601 date or date-time. A date alone includes the whole of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-30
+                 */
+                createdTo?: components["parameters"]["CreatedTo"];
+                /**
+                 * @description Only rows changed at or after this time. Send an ISO 8601 date or date-time, such as `2026-11-01` or `2026-11-01T09:00:00Z`. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01T09:00:00Z
+                 */
+                updatedSince?: components["parameters"]["UpdatedSince"];
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Send a whole number from `1` to `200`. The default is `50`. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`. We never reduce or round it. */
+                perPage?: components["parameters"]["PerPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of orders. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        results: components["schemas"]["ColocationOrder"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
     create_colocation_order: {
         parameters: {
             query?: never;
@@ -56596,6 +62731,13 @@ export interface operations {
                     /** @description The power you need, in amps, when more than the tier includes. */
                     requestedPowerAmps?: number | null;
                     notes?: string | null;
+                    /**
+                     * @description The end user the rack is for, by its public number. It must be one of your end users, and not archived. Any other number is a 422. A label for your own records: nothing is billed to the end user for it.
+                     * @example 100042
+                     */
+                    endUser?: string | null;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
                 };
             };
         };
@@ -56615,6 +62757,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_colocation_order: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The colocation order's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["ColocationOrder"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
         };
@@ -57300,9 +63472,94 @@ export interface operations {
             500: components["responses"]["InternalServerError"];
         };
     };
+    post_vpn_group_dedicated_ip: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description The group's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group, with its dedicated IP. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["VpnGroup"] & {
+                            /**
+                             * @description The dedicated IP's monthly price, ex GST. Null when no price is set for your account.
+                             * @example 5.00
+                             */
+                            monthlyPriceExGst: string | null;
+                            monthlyPriceGst: string | null;
+                            monthlyPriceIncGst: string | null;
+                            /** @example AUD */
+                            currency: string;
+                        };
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    delete_vpn_group_dedicated_ip: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description The group's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Released */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     get_vpn_users: {
         parameters: {
             query?: {
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
                 /** @description Only this group's users, by the group's id. A group not on your account is `422`. */
                 group?: string;
                 /** @description Only this end user's, by its number. An unknown number is `422`. */
@@ -57361,7 +63618,14 @@ export interface operations {
                      */
                     groupId: string;
                     /** @description Each user's name, one user per name. */
-                    names: string[];
+                    names?: string[];
+                    /** @description One entry per user, with its name and, if you want, your own `externalRef` and `metadata`. The alternative to `names`. */
+                    users?: {
+                        /** @example Jane Citizen */
+                        displayName: string;
+                        externalRef?: components["schemas"]["ExternalRef"];
+                        metadata?: components["schemas"]["MetadataInput"];
+                    }[];
                     /** @description The end user the seats are for, by its number. They then appear on that end user's own portal, where it downloads and resets its profiles. */
                     endUser?: string | null;
                 };
@@ -57387,9 +63651,16 @@ export interface operations {
                             endUser: string | null;
                             endUserName: string | null;
                             users: {
+                                /**
+                                 * Format: uuid
+                                 * @description The user's id, as `GET /vpn/users/{id}` and the VPN events will name it once it is made.
+                                 */
+                                id: string;
                                 displayName: string;
                                 /** @enum {string} */
                                 state: "pending";
+                                externalRef: components["schemas"]["ExternalRef"];
+                                metadata: components["schemas"]["Metadata"];
                             }[];
                             /**
                              * @description Each user's monthly price, ex GST. Null when no price is set for your account.
@@ -57508,6 +63779,8 @@ export interface operations {
                     groupId?: string;
                     /** @description The end user's number, or null for none. */
                     endUser?: string | null;
+                    externalRef?: components["schemas"]["ExternalRef"];
+                    metadata?: components["schemas"]["MetadataInput"];
                 };
             };
         };
@@ -57786,6 +64059,80 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    get_usage_summary: {
+        parameters: {
+            query: {
+                /**
+                 * @description The period's first day, `YYYY-MM-DD`. Any other value is a 422.
+                 * @example 2026-10-01
+                 */
+                from: string;
+                /**
+                 * @description The period's last day, `YYYY-MM-DD`, on or after `from` and at most 93 days from it, counting both. Any other value is a 422.
+                 * @example 2026-10-31
+                 */
+                to: string;
+                /** @description Only services of these types. Send one or several, comma-separated. Any other value is a 422. */
+                serviceType?: ("trunk" | "residential_line" | "number" | "sms_sender" | "fax_plan" | "data_service")[];
+                /**
+                 * @description Only the service with this reference, as `serviceRef` gives it, matched exactly. A reference no service has gives an empty list.
+                 * @example acme-trunk-01
+                 */
+                serviceRef?: string;
+                /** @description Only the object holding this `externalRef`, matched exactly (case counts). Send up to 64 letters, digits, `_`, `.` or `-`. Any other value is refused with `422 - validation_failed`. A reference no object holds gives an empty list. */
+                externalRef?: components["parameters"]["ExternalRef"];
+                /** @description Only the services of this end user, by its public number. A number that is not one of your end users is a 422, not an empty list. */
+                endUser?: string;
+                /**
+                 * @description Only the rows whose `lastChangedAt` is after this time. Send an ISO 8601 date or date-time, such as `2026-11-01T09:00:00Z`. A date alone means the start of that day (UTC). Any other value is a 422.
+                 * @example 2026-11-01T09:00:00Z
+                 */
+                changedSince?: string;
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Send a whole number from `1` to `200`. The default is `50`. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`. We never reduce or round it. */
+                perPage?: components["parameters"]["PerPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Each service's usage and charge for the period. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Every row that matches, across all pages. */
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        /** Format: date */
+                        from: string;
+                        /** Format: date */
+                        to: string;
+                        /**
+                         * @description The time zone the period's days are counted in.
+                         * @example Australia/Brisbane
+                         */
+                        timeZone: string;
+                        /** @example AUD */
+                        currency: string;
+                        results: components["schemas"]["ServiceUsage"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
@@ -59781,6 +66128,65 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    sandbox_receive_sms: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description One of your sandbox account's mobile numbers, in `61…` form.
+                     * @example 61491571000
+                     */
+                    to: string;
+                    /**
+                     * @description The number the message comes from. One of the 30 numbers ACMA lists for documentation. Defaults to `61491570006`.
+                     * @example 61491570006
+                     */
+                    from?: string;
+                    /** @example Hello from the sandbox */
+                    message: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The message is on its way to the number. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: {
+                            /** @example 61491571000 */
+                            to: string;
+                            /** @example 61491570006 */
+                            from: string;
+                            /** @enum {string} */
+                            status: "queued";
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     webhook_ping: {
         parameters: {
             query?: never;
@@ -60216,6 +66622,50 @@ export interface operations {
             };
         };
     };
+    webhook_number_order_completed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookNumberOrderEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_number_order_failed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookNumberOrderEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     webhook_ipnd_record_rejected: {
         parameters: {
             query?: never;
@@ -60634,6 +67084,28 @@ export interface operations {
             };
         };
     };
+    webhook_charge_raised: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookChargeEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     webhook_dispute_raised: {
         parameters: {
             query?: never;
@@ -61030,6 +67502,28 @@ export interface operations {
             };
         };
     };
+    webhook_port_test_routing_started: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookPortTestRoutingStartedEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     webhook_service_provisioned: {
         parameters: {
             query?: never;
@@ -61194,6 +67688,50 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebhookOntUpgradeCompletedEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_colocation_order_status_changed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookColocationOrderEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_colocation_cancellation_requested: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookColocationCancellationEvent"];
             };
         };
         responses: {
@@ -61470,6 +68008,28 @@ export interface operations {
             };
         };
     };
+    webhook_transit_order_status_changed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookTransitOrderEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     webhook_transit_blackhole_placed: {
         parameters: {
             query?: never;
@@ -61568,6 +68128,28 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebhookEndUserCreditNoteEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_end_user_invoice_issued: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookEndUserInvoiceEvent"];
             };
         };
         responses: {
@@ -61690,6 +68272,50 @@ export interface operations {
             };
         };
     };
+    webhook_sms_sender_approved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookSmsSenderEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_sms_sender_declined: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookSmsSenderEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     webhook_fax_received: {
         parameters: {
             query?: never;
@@ -61744,6 +68370,50 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebhookFaxEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_fax_plan_opened: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookFaxPlanEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_fax_plan_closed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookFaxPlanEvent"];
             };
         };
         responses: {
@@ -61920,6 +68590,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebhookDelegationEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_vpn_user_ready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookVpnUserEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_vpn_user_removed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookVpnUserEvent"];
+            };
+        };
+        responses: {
+            /** @description Acknowledged - any 2xx response marks the event as delivered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    webhook_vpn_user_order_dropped: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebhookVpnUserOrderDroppedEvent"];
             };
         };
         responses: {
