@@ -2436,6 +2436,8 @@ export interface paths {
          * Qualify a premises on whichever network serves it
          * @description Returns one carrier-neutral qualification document. An NBN Location ID runs the NBN single-site qualification plus an Enterprise Ethernet check. An Opticomm Property ID runs the Opticomm qualification. Where the premises also has an NBN footprint, it runs the Enterprise Ethernet check against that footprint too. The carrier-shape endpoints under /nbn/service_qualification and /opticomm/service_qualification stay available for the fuller per-carrier documents.
          *
+         *     A key that also holds `billing:read` gets your price on each of the `availablePlans`, so you can show what a site can have and what it costs from this one call.
+         *
          *     The Service Transfer parameters apply to NBN locations only. Sending either with an Opticomm Property ID is rejected with a 422 naming the field.
          */
         get: operations["get_data_service_qualification"];
@@ -3008,12 +3010,20 @@ export interface paths {
         put?: never;
         /**
          * Request nbn™ run a test for an Enterprise Ethernet (OVC #)
-         * @description **🚧 Coming Soon — not yet available.**
+         * @description >**Required Scope(s):** data:update
          *
-         *     >**Required Scope(s):** data:update
+         *     Limit: 30 per minute for the account (carrier write).
          *
-         *     You can build your systems against this API before the official release.
-         *     To try a call without reaching the carrier, use the [sandbox](https://api.checknetworks.tools/docs/start/sandbox/).
+         *     Asks nbn™ to run a diagnostic test against an Enterprise Ethernet
+         *     service, by its OVC. The OVC must be one of your own Enterprise Ethernet
+         *     services: any other reference answers 404. Get the results from the
+         *     /diagnostics/{testRef} endpoint. You do not need to poll. A webhook
+         *     subscribed to `diagnostic.completed` gets the result when the test
+         *     finishes.
+         *
+         *     Every request here reaches nbn™. An EE UNI-E Port Reset drops the end
+         *     user's service while it runs, and an EE Loopback or an EE NPT Statistical
+         *     puts test traffic on it.
          */
         post: operations["post_service_test_ovc"];
         delete?: never;
@@ -3327,7 +3337,7 @@ export interface paths {
          *       `Fibre`.
          *
          *     Do not send `ntdId`, `unidPortId` or `copperPairId`. nbn installs a new
-         *     NTD. We place it as an NFAS order at once, where the location's
+         *     NTD, of the `ntdType` you send, if any. We place it as an NFAS order at once, where the location's
          *     qualification says `upliftAvailable` and nbn's own uplift qualification,
          *     read again then, still offers it. Otherwise it is a 422. Any other plan on
          *     an uplift, or an uplift plan on any other order, is a 422 too. A 12-month
@@ -3727,6 +3737,7 @@ export interface paths {
          *      - `port_not_free` the Port carries a service — transfer it, or choose a free Port
          *      - `port_not_in_use` a transfer needs the Port the existing service is on
          *      - `no_free_port` the NTD is full — order an additional NTD with `ntdId` "NEW"
+         *      - `ntd_type_needs_new_ntd` `ntdType` is for a new NTD only: send `ntdId` "NEW", or leave it out
          *      - `transfer_type_invalid` / `transfer_type_unsupported` see the `transferType` field for the accepted values
          *      - `unid_port_required_for_transfer` a transfer must name the Port
          *      - `service_ref_required` / `service_ref_not_allowed` only a Service Transfer names the AVC being taken over
@@ -3905,8 +3916,28 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Submit a Modify Order to change an active NBN Product
-         * @description **🚧 Coming Soon — not yet available.**
+         * Submit a Modify Order to change the speed of an active NBN Product
+         * @description Submits a Modify order that changes the speed of one of your active NBN
+         *     services. It is the same change as POST /data/services/{ref}/speed-change,
+         *     under the same rules, answered as the carrier's ProductOrder.
+         *
+         *     Limit: 30 per minute for the account (carrier write).
+         *
+         *     Send as `productSku` one of the `bandwidthProductSku` values
+         *     GET /data/services/{ref}/speed-change lists for the service. Any other
+         *     value is `422`, and so is a service that offers no speed change, with the
+         *     reason.
+         *
+         *     The speed is the only attribute a Modify order changes today. The other
+         *     Modify attributes are listed below as the carrier has them, each marked
+         *     **Coming Soon**. One sent with a value is `422`, and nothing is changed.
+         *     An empty, null or false one is ignored.
+         *
+         *     We accept the order at once and it completes in the background. The
+         *     service stays live meanwhile, and the `order.statusChanged` webhook says
+         *     when it completes. Billing moves to the new price from the day it
+         *     completes, pro-rated. A lower plan inside the contract term has an early
+         *     termination charge when the change completes.
          */
         patch: operations["patch_modify_product"];
         trace?: never;
@@ -6870,9 +6901,13 @@ export interface paths {
          *     /transit/orders/{orderId}` or the `transit.orderStatusChanged` event.
          *     The service it becomes goes live on `service.provisioned`.
          *
-         *     Choose a delivery option from `GET /transit/offerings` and a commit in
-         *     Mbps. The commit is at most the offering's capacity and 10,000 Mbps; for
-         *     more, contact us. `burstPolicy: burst_95th` lets the service burst above
+         *     Choose a delivery option from `GET /transit/offerings`, a port speed
+         *     and a commit in Mbps. The port is 10G unless you name a faster one in
+         *     `portSpeedMbps`; the offering's `ports` gives each port's monthly price.
+         *     An order for a faster port with no price for your account is recorded
+         *     `awaiting_approval` and nothing is built until we approve it (it is then
+         *     `placed`) or decline it (`cancelled`, with `declinedReason`). The commit
+         *     is at most the offering's capacity and the port's speed. `burstPolicy: burst_95th` lets the service burst above
          *     its commit, on an offering that may burst.
          *
          *     `mode: static` routes an assignment of our IPv4 addresses to you, of
@@ -9932,6 +9967,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/psa/companies/end-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create End Users from PSA Companies
+         * @description >**Required Scope(s):** integrations:update, end-users:create
+         *
+         *     Makes an end user from each company you name, linked to it. As the
+         *     portal does, an end user you already have is matched first and linked
+         *     instead: the one whose external reference is the company's reference,
+         *     else the only one with the company's name. A company your PSA does not
+         *     have, or one already linked, is listed in `skipped`. Up to 50 companies
+         *     a call.
+         *
+         *     It answers `409` while no PSA is connected.
+         */
+        post: operations["create_end_users_from_psa_companies"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -10002,6 +10066,74 @@ export interface paths {
          *     status site shows every outage on the register.
          */
         get: operations["get_outage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/degradations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Degradations at your POIs
+         * @description >**Required Scope(s):** data:read
+         *
+         *     The Potential Service Degradations at the points of interconnect where
+         *     you have a live data service. Our link at the POI is near capacity and
+         *     the extra capacity is delayed, so services there may be slower at peak.
+         *     They are not down, and it is not an outage. This is the same matching
+         *     that decides who is sent the notice emails and the `degradation.*`
+         *     webhook events, so you can read the current state after a missed event
+         *     or a restart without walking every service.
+         *
+         *     A resolved one is listed for 30 days after it closed, to you if we told
+         *     you of it or you have a live data service at its POIs, so you see one
+         *     close even after your services there have gone.
+         *
+         *     Open ones only by default, newest first. The list is paged like every
+         *     list, with `total`, `page`, `perPage` and `results`. Every time is UTC.
+         *     `q` searches the reference and title.
+         *
+         *     To see them at one service, use `GET /data/services/{ref}/incidents`.
+         */
+        get: operations["list_degradations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/degradations/{reference}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The degradation's reference, as `GET /degradations` and the `degradation.*` events give it. */
+                reference: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a Degradation at your POIs
+         * @description >**Required Scope(s):** data:read
+         *
+         *     One Potential Service Degradation, open or resolved, in the same shape
+         *     as each item of `GET /degradations`, with `updates`, each notice as we
+         *     sent it. The `url` of every `degradation.*` webhook event points here.
+         *     One `GET /degradations` would not list you, such as one at no point of
+         *     interconnect where you have a live data service or one resolved more
+         *     than 30 days ago, answers `404`, as an unknown reference does.
+         */
+        get: operations["get_degradation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11515,6 +11647,11 @@ export interface paths {
          *     date, we make no invoice. We mark the end user finally invoiced through
          *     that date, and we refuse usage after it from then on. The answer is a
          *     200 with `code` `already_billed_through_end` and a `message` saying so.
+         *
+         *     When your PSA bills the end user, we make no invoice either. The final
+         *     charges go to your PSA for it to invoice. The answer is a 200 with
+         *     `code` `sent_to_psa` and a `message` naming the reference they were sent
+         *     under.
          */
         post: operations["issue_end_user_final_invoice"];
         delete?: never;
@@ -13368,6 +13505,278 @@ export interface paths {
          *     for you to choose a contact. Nothing already in Xero changes.
          */
         delete: operations["unlink_xero_contact"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get PSA Status
+         * @description >**Required Scope(s):** integrations:read
+         *
+         *     Your PSA connection: which PSA, whether it still accepts the connection,
+         *     who bills your linked end users, how many end users are linked, and how
+         *     many pushes (charges, invoices and credit notes) are in each state. `providers` lists the
+         *     PSAs you can connect, one at a time, from Company Settings →
+         *     Integrations in the portal.
+         *
+         *     It answers `200` with `connected: false` while no PSA is connected.
+         */
+        get: operations["get_psa_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test PSA Connection
+         * @description >**Required Scope(s):** integrations:update
+         *
+         *     Asks your PSA whether it still accepts the connection, and records the
+         *     answer as Get PSA Status shows it.
+         *
+         *     It answers `409` while no PSA is connected.
+         */
+        post: operations["test_psa_connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa/who-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Who Bills
+         * @description >**Required Scope(s):** integrations:update
+         *
+         *     Chooses who invoices your end users linked to a company in your PSA.
+         *     End users not linked are billed by us either way.
+         *
+         *       - `psa`: your PSA invoices them. Each bill run sends their charges to
+         *         your PSA for it to put on its own invoice, and we issue them no
+         *         invoice of ours. Nothing of ours is delivered to them, and no
+         *         reminder or autopay chases them; payments, disputes and any partner
+         *         commission are handled in your PSA. A credit, such as for a service
+         *         stopped part way through a month already charged, goes as a negative
+         *         line on the next charges. Their invoice delivery is turned off, and
+         *         put back when you choose `us` again or unlink them.
+         *       - `us`: we invoice and deliver as usual, and your PSA gets a copy.
+         *
+         *     The choice applies from the next bill run. Charges already sent, and
+         *     invoices already issued, stay as they were: nothing is billed twice.
+         *
+         *     Switching from `psa` to `us` answers `422` on `whoBills` while your PSA
+         *     has charges to bill that we haven't sent it: a charges push waiting or
+         *     failed (see List PSA Pushes), or an end user's bill held for your
+         *     approval, which still goes to your PSA when released. The message says
+         *     what is outstanding. Retry the failed pushes and release or re-run the
+         *     held bills, then switch.
+         *
+         *     It answers `409` while no PSA is connected.
+         */
+        put: operations["set_psa_who_bills"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa/mapping": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get PSA Mapping
+         * @description >**Required Scope(s):** integrations:read
+         *
+         *     Which item in your PSA each product and own charge is sent as, the
+         *     default for the rest, and the items your PSA has to choose from.
+         *
+         *     It answers `409` while no PSA is connected, and `422` when your PSA
+         *     refuses the call for its items.
+         */
+        get: operations["get_psa_mapping"];
+        /**
+         * Save PSA Mapping
+         * @description >**Required Scope(s):** integrations:update
+         *
+         *     Chooses the items. A field you leave out keeps what is chosen now. In
+         *     `products` and `charges`, a null or empty item clears that one's choice,
+         *     so it takes the default. An item your PSA does not have answers `422`.
+         *
+         *     It answers `409` while no PSA is connected.
+         */
+        put: operations["save_psa_mapping"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa/companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search PSA Companies
+         * @description >**Required Scope(s):** integrations:read
+         *
+         *     Companies in your PSA, to link an end user to or make end users from.
+         *     With `search`, you get the companies whose name matches. `endUser` names
+         *     the end user already linked to a company.
+         *
+         *     It answers `409` while no PSA is connected, and `422` when your PSA
+         *     refuses the call.
+         */
+        get: operations["search_psa_companies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa/pushes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List PSA Pushes
+         * @description >**Required Scope(s):** integrations:read
+         *
+         *     The charges, invoices and credit notes sent to your PSA, newest first, each with
+         *     what became of it. Only end users linked to a company in your PSA have
+         *     theirs sent, each once. Pick a list with `state`; without it, you get
+         *     them all. A failed one shows your PSA's reason, or the mapping's, in
+         *     `reason`: fix it, then Retry PSA Push. Failed pushes are also in the
+         *     daily email to your account's contact.
+         */
+        get: operations["list_psa_pushes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/psa/pushes/{pushId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The push's ID, as List PSA Pushes gives it.
+                 * @example 3f0c2a8e-7b1d-4c5e-9a2f-6d8b1e0c4a77
+                 */
+                pushId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry PSA Push
+         * @description >**Required Scope(s):** integrations:update
+         *
+         *     Sends failed charges, a failed invoice or a failed credit note to your PSA again. It is queued
+         *     and answers `202` with the push, now `pending`; List PSA Pushes shows
+         *     what became of it. Your PSA is given a new idempotency key for each
+         *     attempt.
+         *
+         *     Only a failed push can be retried: any other answers `422`. It answers
+         *     `409` while no PSA is connected.
+         */
+        post: operations["retry_psa_push"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/end-users/{endUser}/psa-company": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The end user's number.
+                 * @example SA123456
+                 */
+                endUser: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Link PSA Company
+         * @description >**Required Scope(s):** integrations:update
+         *
+         *     Links an end user to a company in your PSA. From the next bill run, what
+         *     we bill them goes to it. While your PSA bills (see Set Who Bills), the
+         *     bill run's charges are sent for your PSA to invoice, and we issue them
+         *     no invoice of ours. While we bill, your PSA gets a copy of each invoice
+         *     and credit note we issue.
+         *
+         *     A company your PSA does not have, or one linked to another end user,
+         *     answers `422`. It answers `409` while no PSA is connected.
+         */
+        put: operations["link_psa_company"];
+        post?: never;
+        /**
+         * Unlink PSA Company
+         * @description >**Required Scope(s):** integrations:update
+         *
+         *     Removes an end user's link to their PSA company. Nothing more of theirs
+         *     is sent, we bill them as before, and the invoice delivery the link
+         *     turned off is put back. Nothing already in your PSA changes.
+         *
+         *     It answers `422` on `endUser` while your PSA has charges of theirs to
+         *     bill that we haven't sent it: a charges push waiting or failed, or a
+         *     bill of theirs held for your approval, which still goes to your PSA
+         *     when released. The message says what is outstanding. Retry the failed
+         *     pushes and release or re-run the held bills, then unlink. It answers
+         *     `409` while no PSA is connected.
+         */
+        delete: operations["unlink_psa_company"];
         options?: never;
         head?: never;
         patch?: never;
@@ -15277,7 +15686,10 @@ export interface paths {
          * @description >**Required Scope(s):** voice:read
          *
          *     Returns the line's call forwarding, Do Not Disturb, anonymous call
-         *     reject and call waiting, and the kinds of number it may call.
+         *     reject and call waiting, and the kinds of number it may call. It also
+         *     returns the line's calling limits and any hold on its calls: its
+         *     international call limit and hold, the countries it may call, and its
+         *     daily spend cap with today's spend.
          */
         get: operations["get_residential_line_settings"];
         put?: never;
@@ -15292,10 +15704,54 @@ export interface paths {
          *     Changes any of the line's call settings. A setting you leave out keeps its
          *     value. Turning forwarding on needs a `destination` of 6 to 15 digits.
          *     The change reaches the line within a minute. The portal and the end
-         *     user's star codes see the same settings. You cannot change
-         *     `callingPermissions` here.
+         *     user's star codes see the same settings.
+         *
+         *     `callingPermissions` is the line's call barring. Send it to replace the
+         *     line's list, with any class, as on a trunk. Leave it out to keep the
+         *     barring as it is.
+         *
+         *     The line's calling limits are set here too, as on a trunk:
+         *     `maxInternational`, `allowedCountries` and `dailySpendCapExGst`. Send
+         *     `maxInternational` in the same request that adds `International`. A
+         *     request with only these and `callingPermissions` changes nothing else.
+         *
+         *     Everything is checked before anything is saved, so a `422` changes
+         *     nothing.
          */
         patch: operations["update_residential_line_settings"];
+        trace?: never;
+    };
+    "/residential-lines/{username}/spend-cap/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description The line's SIP username. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a Residential Line's Spend Cap Hold
+         * @description >**Required Scope(s):** voice:update
+         *
+         *     Lifts the hold on a line that reached its daily spend cap. Its outbound
+         *     calls then connect again now, rather than at midnight Brisbane time. The
+         *     line runs for the rest of the day at the same cap. Changing the cap arms
+         *     it again. Raising `dailySpendCapExGst` above `spendTodayExGst` also lifts
+         *     the hold. A line that is not held is a 422. The hold never stopped 000
+         *     or inbound calls.
+         */
+        post: operations["post_residential_line_spend_cap_release"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/residential-lines/{username}/voicemail": {
@@ -16456,6 +16912,9 @@ export interface paths {
          *     page of the Wholesale Portal. Run one with
          *     [Get Report](#tag/Account/operation/get_account_report). A report that
          *     `takesPeriod` is worked out over a date window. The others are as at now.
+         *
+         *     `gst_summary` is not listed while your PSA bills your end users (see Set
+         *     Who Bills): your PSA holds your GST records then.
          */
         get: operations["list_account_reports"];
         put?: never;
@@ -16480,7 +16939,9 @@ export interface paths {
          *     Runs one business report for your account. It is the same document the
          *     Reports page downloads, as JSON, CSV or PDF. A key that is not on
          *     [List Reports](#tag/Account/operation/list_account_reports) returns
-         *     `404`.
+         *     `404`. While your PSA bills your end users, `gst_summary` returns `404`
+         *     with the reason "Your PSA bills your end users, so it holds your GST
+         *     records. We don't provide the GST summary while it does."
          *
          *     In JSON the report is a table. `columns` are its headings. Each of
          *     `rows` is one row of cells, formatted as the download shows them, with
@@ -19313,7 +19774,7 @@ export interface webhooks {
         put?: never;
         /**
          * Degradation Opened
-         * @description Sent when we raise a potential service degradation at a POI where you have a live data service: our interconnect there is busy and the extra capacity is delayed, so services may be slower at peak. They are not down, and it is not an outage. `data.expectedResolutionAt` is when we expect the capacity, and `data.yourAffectedServiceCount` how many of your services are there.
+         * @description Sent when we raise a potential service degradation at a POI where you have a live data service: our interconnect there is busy and the extra capacity is delayed, so services may be slower at peak. They are not down, and it is not an outage. `data.expectedResolutionAt` is when we expect the capacity, and `data.yourAffectedServiceCount` how many of your services are there. `data.url` is its read, `GET /degradations/{reference}`.
          */
         post: operations["webhook_degradation_opened"];
         delete?: never;
@@ -21352,6 +21813,12 @@ export interface components {
              */
             install: "existing" | "new" | "additional" | "fibreUplift";
             /**
+             * @description Optional. NBN fibre only. The type of the new NTD nbn installs, with `install` `new`, `additional` or `fibreUplift`. Leave it out for nbn's default. Anywhere else it is a 422. A 4-port NTD adds a once-off charge when the order completes, unless the premises' existing NTDs already carry two or more services.
+             * @example 4_PORT
+             * @enum {string|null}
+             */
+            ntdType?: "1_PORT" | "4_PORT" | null;
+            /**
              * @description Optional. Takes over a service another provider has at the premises, in this one call. On NBN, send it as the NBN order routes take it, with `serviceRef` and `customerAuthorityDate`. On Opticomm, send `Service Transfer` or `Service Transfer Reversal` with `customerAuthorityDate` and no `serviceRef`.
              * @enum {string|null}
              */
@@ -21469,6 +21936,12 @@ export interface components {
              * @example Residential
              */
             endUserType?: string | null;
+            /**
+             * @description The type of the new NTD the order asks nbn to install, or null for nbn's default or an order that installs none.
+             * @example 4_PORT
+             * @enum {string|null}
+             */
+            ntdType?: "1_PORT" | "4_PORT" | null;
             /**
              * @description The premises as qualified, or null where we hold no address for the location.
              * @example 1 Example Street, Brisbane City QLD 4000
@@ -21972,6 +22445,33 @@ export interface components {
             totalBytes: number;
             /** @description The plan's included data, if it has a figure. Null for unlimited. */
             allowanceBytes: number | null;
+            /**
+             * @description The total as a percentage of the allowance, as a whole number rounded
+             *     down. This is how your portal's usage card and our usage notices
+             *     measure it, so 84.9% is 84 and has not reached the 85% notice. Null
+             *     with no allowance.
+             * @example 86
+             */
+            percentUsed: number | null;
+            /**
+             * @description The usage notices we sent your end user for the month, at 50, 85 and
+             *     100% of the allowance, lowest first. Empty with no allowance, or when
+             *     none was reached.
+             */
+            notices: {
+                /**
+                 * @description The percentage reached.
+                 * @enum {integer}
+                 */
+                tier: 50 | 85 | 100;
+                /**
+                 * @description How it was sent.
+                 * @enum {string}
+                 */
+                method: "email" | "sms";
+                /** Format: date-time */
+                sentAt: string | null;
+            }[];
             /** @description One entry per day with usage, oldest first. */
             days: {
                 /**
@@ -22419,12 +22919,34 @@ export interface components {
             /** @description The plan's monthly allowance, or null for an unlimited plan. */
             allowanceBytes: number | null;
             /**
-             * @description The total as a percentage of the allowance, to one decimal place. Null with no allowance.
-             * @example 42.5
+             * @description The total as a percentage of the allowance, as a whole number rounded
+             *     down, as your portal and our usage notices measure it. Null with no
+             *     allowance.
+             * @example 42
              */
             percentUsed: number | null;
             /** @description False for the current month, which is counted up to now. */
             complete: boolean;
+        };
+        /** @description A promotion on the price, and the price you would pay with it. */
+        PlanPromotion: {
+            /** @example Free connection in May */
+            name: string;
+            /**
+             * Format: date
+             * @description The promotion's last day.
+             * @example 2026-05-31
+             */
+            endsOn: string | null;
+            /**
+             * @description The price with the promotion, without GST.
+             * @example 0.00
+             */
+            priceExGst: string;
+            /** @example 0.00 */
+            priceGst: string;
+            /** @example 0.00 */
+            priceIncGst: string;
         };
         DataServiceQualification: {
             /**
@@ -22503,7 +23025,11 @@ export interface components {
                 buildCategory?: string | null;
                 primaryAccessTechnology?: string | null;
             } | null;
-            /** @description The bandwidth products the carrier sells at the premises. These are the SKUs the order endpoints accept. Empty when the lookup is unavailable. */
+            /**
+             * @description The bandwidth products the carrier sells at the premises. These are the SKUs the order endpoints accept. Empty when the lookup is unavailable.
+             *
+             *     A key that also holds `billing:read` gets each plan's price: `currency`, `monthly*`, `setup*`, `termMonths` and `discount`. They are your prices, from your own price books as we bill them, the same as the plan's row on `GET /account/pricing`. A key without `billing:read` gets the plans with none of those fields, as the portal hides prices from users without billing access.
+             */
             availablePlans: {
                 /**
                  * @description The plan's SKU. Send it as `bandwidthProductSku` on an order.
@@ -22527,6 +23053,51 @@ export interface components {
                  * @example NBN_ONNET_RES_HOME_FAST
                  */
                 productSku: string | null;
+                /**
+                 * @description Only with `billing:read`.
+                 * @example AUD
+                 */
+                currency?: string;
+                /**
+                 * @description The monthly price without GST. Only with `billing:read`. Null when none of your price books prices the plan, or `productSku` is null.
+                 * @example 49.95
+                 */
+                monthlyExGst?: string | null;
+                /**
+                 * @description Only with `billing:read`.
+                 * @example 5.00
+                 */
+                monthlyGst?: string | null;
+                /**
+                 * @description Only with `billing:read`.
+                 * @example 54.95
+                 */
+                monthlyIncGst?: string | null;
+                /**
+                 * @description The setup fee without GST. Only with `billing:read`. Null when the plan is not priced.
+                 * @example 0.00
+                 */
+                setupExGst?: string | null;
+                /**
+                 * @description Only with `billing:read`.
+                 * @example 0.00
+                 */
+                setupGst?: string | null;
+                /**
+                 * @description Only with `billing:read`.
+                 * @example 0.00
+                 */
+                setupIncGst?: string | null;
+                /**
+                 * @description The minimum contract term in months, or null when the plan has none. Only with `billing:read`.
+                 * @example 12
+                 */
+                termMonths?: number | null;
+                /** @description The promotion your bill would apply to a service of this plan starting today, on the monthly price and on the setup fee. Each is the price you would pay with it, beside its name and its last day. The full price above is what the invoice charges; the saving shows as its own line. Only with `billing:read`. Null when no promotion applies or the plan is not priced. */
+                discount?: null | {
+                    monthly: null | components["schemas"]["PlanPromotion"];
+                    setup: null | components["schemas"]["PlanPromotion"];
+                };
             }[];
             /** @description The same premises on the other network, where both NBN and Opticomm serve it. It is that network's qualification exactly as `/data/sq/{locId}` answers for its own ID, without an `otherNetwork` of its own. Null when the premises is on one network only, when that network does not answer, or on a transfer check (`serviceRef`), which covers the network you asked about only. Order on whichever network is serviceable with the plan you want. */
             otherNetwork?: components["schemas"]["DataServiceQualification"] | null;
@@ -22993,7 +23564,7 @@ export interface components {
         };
         ServiceReference: {
             /**
-             * @description The network service ID (e.g. AVC ID) on which to perform the diagnostic test.
+             * @description The network service ID (e.g. AVC ID) on which to perform the diagnostic test. For an Enterprise Ethernet service it is the OVC ID.
              * @example AVC000000000000
              */
             id?: string;
@@ -23002,7 +23573,7 @@ export interface components {
              * @example AVC
              * @enum {string}
              */
-            type: "AVC" | "NNL";
+            type: "AVC" | "NNL" | "OVC";
         };
         ResourceReference: {
             /**
@@ -23645,6 +24216,13 @@ export interface components {
              */
             ntdId: string;
             /**
+             * @description Optional, with `ntdId` "NEW" only. The type of the new NTD: a 1-port (V3) or a 4-port (V4) one. Leave it out for nbn's default. With any other `ntdId` it is a 422 (`ntd_type_needs_new_ntd`).
+             *     A 4-port NTD adds a once-off charge when the order completes, unless the premises' existing NTDs already carry two or more services.
+             * @example 4_PORT
+             * @enum {string}
+             */
+            ntdType?: "1_PORT" | "4_PORT";
+            /**
              * @description The NBN Appointment ID to attach to this order. Required when `ntdId`
              *     is "NEW", because a technician attends to install the NTD. It must be
              *     an Appointment with Demand Type "Standard Install". Taking a port on
@@ -24188,6 +24766,13 @@ export interface components {
          *     an NTD that is already installed needs no appointment.
          */
         appointmentId: string;
+        /**
+         * @description Optional, with `ntdId` "NEW" only. The type of the new NTD: a 1-port (V3) or a 4-port (V4) one. Leave it out for nbn's default. With any other `ntdId` it is a 422 (`ntd_type_needs_new_ntd`).
+         *     A 4-port NTD adds a once-off charge when the order completes, unless the premises' existing NTDs already carry two or more services.
+         * @example 4_PORT
+         * @enum {string}
+         */
+        ntdType: "1_PORT" | "4_PORT";
         /**
          * @description Optional. What we tell the carrier the premises is. Left out, it is taken from the end user's own type, as the portal does.
          * @enum {string|null}
@@ -27393,7 +27978,7 @@ export interface components {
             updatedAt?: string | null;
         };
         /**
-         * @description A calling-permission class you can apply to a trunk. `AUEmergency` and `AUFreecall` are always enabled and cannot be removed. You opt each trunk in to the other classes, up to the ceiling the wholesaler has set.
+         * @description A calling-permission class you can apply to a trunk or a Residential Line. `AUEmergency` and `AUFreecall` are always enabled and cannot be removed. You opt each trunk or line in to any of the other classes.
          * @example AUNational
          * @enum {string}
          */
@@ -27689,7 +28274,7 @@ export interface components {
              * @example Equinix SY1
              */
             facility: string | null;
-            /** @description The most this offering can commit to, in Mbps, or null for no limit below the 10 Gbps port. */
+            /** @description The most this offering can commit to, in Mbps, or null for no limit below the port's speed. */
             capacityMbps: number | null;
             /** @description Whether a service on this offering may burst above its commit. False means commit only. */
             bursts: boolean;
@@ -27717,6 +28302,24 @@ export interface components {
             burstRatePerMbpsGst: string | null;
             /** @example 0.66 */
             burstRatePerMbpsIncGst: string | null;
+            /** @description The ports you may order on, as `portSpeedMbps` on `POST /transit/orders` takes them. 10G is included. A faster port is billed monthly; while it has no price for your account, an order on it waits for us to approve it (`awaiting_approval`). */
+            ports: {
+                /** @enum {integer} */
+                portSpeedMbps: 10000 | 25000 | 100000;
+                /** @description True for the 10G port, which costs nothing more. */
+                included: boolean;
+                /** @description True when the port has no price for your account, so an order on it waits for us to approve it. */
+                needsApproval: boolean;
+                /**
+                 * @description The port's monthly price in dollars ex GST. `0.00` when included; null when it has no price.
+                 * @example 450.00
+                 */
+                monthlyExGst: string | null;
+                /** @example 45.00 */
+                monthlyGst: string | null;
+                /** @example 495.00 */
+                monthlyIncGst: string | null;
+            }[];
         };
         /** @description A code we emailed to prove you hold an AS number. */
         TransitAsnProof: {
@@ -27741,10 +28344,10 @@ export interface components {
             verified: boolean;
         };
         /**
-         * @description Where an IP transit order is. `placed`, then `validating` while we check it, `staging` while we set up our side, `awaiting_connection` until you connect, `connected` once we see your side, and `completed` once the service is live. `exception` means our staff are looking at it, and `cancelled` that it will not go ahead.
+         * @description Where an IP transit order is. `awaiting_approval` is an order for a port faster than 10G that has no price for your account yet: nothing is built until we approve it, which places it, or decline it, which cancels it with `declinedReason`. `placed`, then `validating` while we check it, `staging` while we set up our side, `awaiting_connection` until you connect, `connected` once we see your side, and `completed` once the service is live. `exception` means our staff are looking at it, and `cancelled` that it will not go ahead.
          * @enum {string}
          */
-        TransitOrderStatus: "placed" | "validating" | "staging" | "awaiting_connection" | "connected" | "completed" | "exception" | "cancelled";
+        TransitOrderStatus: "awaiting_approval" | "placed" | "validating" | "staging" | "awaiting_connection" | "connected" | "completed" | "exception" | "cancelled";
         /** @description An IP transit order. We build it as soon as it is placed: we check it, assign the addressing and set up our side. `service` names the service it became once it is set up. It then waits for you to connect. */
         TransitOrder: {
             /** Format: uuid */
@@ -27766,6 +28369,11 @@ export interface components {
                 name: string;
             } | null;
             commitMbps: number;
+            /**
+             * @description The port the service is handed over on. 10G is included; a faster port is billed monthly.
+             * @enum {integer}
+             */
+            portSpeedMbps: 10000 | 25000 | 100000;
             /**
              * @description `none` is commit only. `burst_95th` may burst above the commit, and the month's 95th percentile above it is billed.
              * @enum {string}
@@ -27807,6 +28415,11 @@ export interface components {
             completedAt: string | null;
             /** Format: date-time */
             cancelledAt: string | null;
+            /**
+             * @description Why we declined an order held for approval. Null on any other order.
+             * @example We cannot hand off 100G at that facility.
+             */
+            declinedReason: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -28190,10 +28803,12 @@ export interface components {
          *     continue tracing their own end customer. We raise both of these, and they
          *     appear on your tickets. An integration that filters the list must expect
          *     them. `scam_report` is yours to raise. Use it for a scam call or SMS, or a
-         *     spoofed number, reported by you or your customer.
+         *     spoofed number, reported by you or your customer. `feedback` is feedback
+         *     or a complaint about us. The category does not by itself make the ticket a
+         *     complaint: we flag one that is.
          * @enum {string}
          */
-        TicketCategory: "billing" | "technical" | "provisioning" | "security_incident" | "remote_hands" | "general" | "scam_traceback" | "scam_report";
+        TicketCategory: "billing" | "technical" | "provisioning" | "security_incident" | "remote_hands" | "general" | "scam_traceback" | "scam_report" | "feedback";
         /** @description The complaint and its clocks. Null when the ticket is not a complaint. A complaint about one of your end users is yours to handle under the Telecommunications Consumer Complaints Handling Standard. Acknowledge it by `acknowledgeDueAt`. Answer an urgent one by `urgentResponseDueAt`. Resolve it by `resolutionDueAt`. Answer a TIO case by `tioDueAt`. The due times count in working days from when the complaint was received. */
         TicketComplaint: {
             /** @description An urgent complaint has a shorter resolution deadline. */
@@ -29291,6 +29906,65 @@ export interface components {
                 email: string | null;
                 /** @description Why it was skipped or failed, or what went wrong after we made it, such as an invite we could not send. */
                 reason: string | null;
+            }[];
+        };
+        /** @description An end user made from, or matched to, a company in your PSA. */
+        EndUserFromPsaCompany: {
+            /** @example 1042 */
+            companyId?: string | null;
+            /**
+             * @description The end user's number.
+             * @example SA123456
+             */
+            endUser?: string;
+            /** @example Acme Pty Ltd */
+            name?: string;
+        };
+        AccountServiceDegradation: components["schemas"]["ServiceDegradation"] & {
+            /** @description Every point of interconnect it covers, by code. Some may be POIs where you have no service. */
+            pois: {
+                /** @example 4BRI */
+                code: string;
+                /** @example Brisbane */
+                name: string;
+            }[];
+            /**
+             * Format: date-time
+             * @description When it last changed, in UTC: the expected date, the POIs, what we tell customers, or its closing. `additionalInfo` and `estimatedRestorationAt` hold what is current; `updates` keeps each notice as it was sent.
+             */
+            updatedAt: string | null;
+            /**
+             * @description Your live data services at its POIs now, the count its `degradation.*` events carry. 0 on a resolved one at POIs where you no longer have a service.
+             * @example 3
+             */
+            yourAffectedServiceCount: number;
+            /** @description Each notice as we sent it, oldest first, from opening to closing. */
+            updates: {
+                /** @enum {string} */
+                kind: "opened" | "updated" | "resolved";
+                title: string;
+                /**
+                 * @description What we told customers they would experience.
+                 * @example Slower in the evening peak.
+                 */
+                impact: string | null;
+                /**
+                 * Format: date-time
+                 * @description The date we expected it fixed by, in UTC, as at this notice.
+                 */
+                expectedResolutionAt: string | null;
+                /** @description The POIs it covered as at this notice. */
+                pois: {
+                    /** @example 4BRI */
+                    code: string;
+                    /** @example Brisbane */
+                    name: string;
+                }[];
+                /**
+                 * Format: date-time
+                 * @description When the notice was sent, in UTC.
+                 */
+                postedAt: string;
             }[];
         };
         /** @description Where automated mail goes, and the usage notices sent to your residential end users. */
@@ -31033,6 +31707,104 @@ export interface components {
             /** @example Acme Retail Pty Ltd */
             contactName?: string | null;
         };
+        /** @description Which item in your PSA each product and own charge is sent as. */
+        PsaMapping: {
+            /**
+             * @description The item for any line with no item of its own. With none, such a line fails its push.
+             * @example I-MISC
+             */
+            default?: string | null;
+            /** @description An item by product ID. */
+            products?: {
+                [key: string]: string;
+            };
+            /** @description An item by your own charge's ID. */
+            charges?: {
+                [key: string]: string;
+            };
+            /** @description The items in your PSA to choose from. */
+            items?: {
+                /** @example I-NBN */
+                id?: string;
+                /** @example NBN Service */
+                name?: string;
+            }[];
+        };
+        /** @description One set of charges, invoice or credit note sent to your PSA, and what became of it. */
+        PsaPush: {
+            /**
+             * Format: uuid
+             * @description The push's ID. Retry a failed one with Retry PSA Push.
+             * @example 3f0c2a8e-7b1d-4c5e-9a2f-6d8b1e0c4a77
+             */
+            id?: string;
+            /**
+             * @description The end user's number.
+             * @example SA123456
+             */
+            endUser?: string | null;
+            /** @example Acme Pty Ltd */
+            endUserName?: string | null;
+            /**
+             * @description `charges`: a bill run's charges for an end user your PSA bills, for
+             *     your PSA to put on its own invoice. We issue no invoice of ours for
+             *     them. A credit, such as for a service stopped part way through a month
+             *     already charged, is a negative line on the next month's charges.
+             *     `invoice`: a copy of an invoice we sent the end user. `creditNote`: a
+             *     copy of a credit note against one, as negative lines.
+             * @enum {string}
+             */
+            documentType?: "charges" | "invoice" | "creditNote";
+            /**
+             * @description Our invoice's or credit note's number. For `charges`, our reference
+             *     for them, which starts `PSA-`. Your PSA keeps it as an external
+             *     reference; it is not an invoice number.
+             * @example ACME-0001
+             */
+            documentNumber?: string;
+            /**
+             * @description The choice it was sent under. `psa`: your PSA invoices the end user,
+             *     and we issue them no invoice of ours. `us`: we invoice them and your
+             *     PSA gets a copy.
+             * @enum {string}
+             */
+            whoBills?: "psa" | "us";
+            /**
+             * @description `pending`: waiting to be sent. `sent`: your PSA has it. `failed`:
+             *     your PSA or the mapping refused it, and `reason` says why.
+             *     `skipped`: not sent, as the PSA was disconnected first.
+             * @enum {string}
+             */
+            state?: "pending" | "sent" | "failed" | "skipped";
+            /**
+             * @description Why it failed or was not sent.
+             * @example No PSA item is chosen for "NBN 100", and there is no default.
+             */
+            reason?: string | null;
+            /** @description How many times it was sent to your PSA. */
+            attempts?: number;
+            /** @description Your PSA's own IDs for what it made. */
+            remoteIds?: string[];
+            /** Format: date-time */
+            sentAt?: string | null;
+            /** Format: date-time */
+            updatedAt?: string | null;
+        };
+        /** @description An end user's company in your PSA. */
+        EndUserPsaCompany: {
+            /**
+             * @description The end user's number.
+             * @example SA123456
+             */
+            endUser?: string;
+            /**
+             * @description The company's ID in your PSA. Null once unlinked.
+             * @example 1042
+             */
+            companyId?: string | null;
+            /** @example Acme Pty Ltd */
+            companyName?: string | null;
+        };
         /** @description What a SIP trunk or residential line plan change bills, and when it takes effect. A change that takes effect today is billed pro rata on your next invoice: a charge for the new plan's days left in the month, and a credit for the unused days of a plan already charged for the month. A trunk downgrade takes effect on the 1st and bills nothing before then. Amounts are in dollars. A credit is negative. */
         VoicePlanChangePreview: {
             /** @enum {string} */
@@ -31819,8 +32591,72 @@ export interface components {
             anonymousReject?: boolean;
             /** @description Let a second call through while the line is on a call. */
             callWaiting?: boolean;
-            /** @description The kinds of number the line may call. It is shown for reference. We set it, and you cannot change it here. */
-            readonly callingPermissions?: string[];
+            /** @description The calling-permission classes applied to this line, which is its call barring. `AUEmergency` and `AUFreecall` are always listed. We never bar 000 or freecall numbers. */
+            callingPermissions?: components["schemas"]["CallingPermission"][];
+            /** @description Maximum concurrent international calls. **Null means no line-level limit.** It is not capped at zero. Setting it to `0` is different, and blocks international calling on this line. A limit applies only while `International` is among `callingPermissions`. Without it this is null. */
+            maxInternational?: number | null;
+            /** @description An international-cap hold on the line, or null. While it is in force we refuse the line's international calls. Calls within Australia, and 000, still go. Raise a support ticket to have it released. */
+            internationalHold?: {
+                /**
+                 * Format: date-time
+                 * @description When the hold was placed.
+                 */
+                since: string | null;
+                /** @description The line's international minutes cap for the period. */
+                capMinutes: number;
+                /** @description The international minutes the line had made when the hold was placed. */
+                trippedMinutes: number;
+            } | null;
+            /**
+             * @description This line's own list of countries it may call (ISO 3166 alpha-2), or null when it follows your account's list.
+             * @example [
+             *       "GB"
+             *     ]
+             */
+            allowedCountries?: string[] | null;
+            /**
+             * @description The countries this line's international calls may reach. It is the line's own list, else your account's. We refuse a call to any other country. Calls to Australia and New Zealand follow `callingPermissions`. New Zealand is `NZMobile` and `NZNational`, and is never in a list. High-risk destinations stay blocked whatever the list says. 000 always connects.
+             * @example [
+             *       "GB",
+             *       "US"
+             *     ]
+             */
+            effectiveAllowedCountries?: string[];
+            /** @description True when the line has no list of its own and follows your account's. */
+            followsAccountList?: boolean;
+            /**
+             * @description The line's daily spend cap, ex GST, as a dollar string. Null is no cap. We measure the cap on our rated cost to you for the line's outbound calls since midnight Brisbane time.
+             * @example 50.00
+             */
+            dailySpendCapExGst?: string | null;
+            /**
+             * @description The GST on the cap.
+             * @example 5.00
+             */
+            dailySpendCapGst?: string | null;
+            /**
+             * @description The cap with GST.
+             * @example 55.00
+             */
+            dailySpendCapIncGst?: string | null;
+            /**
+             * @description The line's outbound calls today, ex GST, since midnight Brisbane time. A call counts when it ends, so calls still up are not in it yet.
+             * @example 12.40
+             */
+            spendTodayExGst?: string;
+            /** @example 1.24 */
+            spendTodayGst?: string;
+            /** @example 13.64 */
+            spendTodayIncGst?: string;
+            /** @description True while the line is held for reaching its daily spend cap. We refuse its outbound calls, all but 000 and 1800. Inbound calls are not affected. */
+            spendCapHeld?: boolean;
+            /**
+             * Format: date-time
+             * @description When the hold lifts by itself, the next midnight Brisbane time. Null when the line is not held. Release a Residential Line's Spend Cap Hold lifts it sooner.
+             */
+            spendCapReleasesAt?: string | null;
+            /** @enum {string} */
+            currency?: "AUD";
         };
         /** @description A residential line's mailbox. The PIN is the end user's own, set in the end-user portal or by phone, and is never read or set here. */
         ResidentialLineVoicemail: {
@@ -34644,7 +35480,7 @@ export interface components {
                  */
                 status: "Completed" | "Cancelled" | "Rejected";
                 /**
-                 * @description Whether the test passed. Null when there is no pass or fail, which means a cancelled or rejected test, an inconclusive one, or a result the carrier has not yet given us. Read the test for its measurements.
+                 * @description Whether the test passed. Null when there is no pass or fail, which means a cancelled or rejected test, an inconclusive one, or one whose result never arrived. When we cannot read the carrier's result at once, the event waits for it, for up to 7 days. Read the test for its measurements.
                  * @enum {string|null}
                  */
                 result: "Passed" | "Failed" | null;
@@ -35025,7 +35861,7 @@ export interface components {
             /** @description An outage when `planned` is false, planned maintenance when it is true. */
             data: components["schemas"]["WebhookOutageData"] | components["schemas"]["WebhookMaintenanceData"];
         };
-        /** @description A potential service degradation, as the public status page shows it, plus how many of your data services are at its POIs. */
+        /** @description A potential service degradation, as the public status page shows it, plus how many of your data services are at its POIs and where to read it over the API. */
         WebhookDegradationData: {
             reference: string;
             title: string;
@@ -35044,7 +35880,11 @@ export interface components {
             expectedResolutionAt?: string | null;
             /** Format: date-time */
             resolvedAt?: string | null;
-            /** @description The degradation on the public status page. */
+            /**
+             * Format: uri
+             * @description Where to read the degradation over the API, `GET /degradations/{reference}`. It answers its current state, so you can catch up after a missed event.
+             * @example https://api.checknetworks.tools/v2/degradations/SD-3KQ7ZP
+             */
             url: string;
             /** @description Your live data services at the affected POIs. */
             yourAffectedServiceCount: number;
@@ -35130,7 +35970,9 @@ export interface components {
                  * @description Where it was before, as `status` reads. Null when the order was just placed.
                  * @enum {string|null}
                  */
-                previousStatus: "placed" | "validating" | "staging" | "awaiting_connection" | "connected" | "completed" | "exception" | "cancelled" | null;
+                previousStatus: "awaiting_approval" | "placed" | "validating" | "staging" | "awaiting_connection" | "connected" | "completed" | "exception" | "cancelled" | null;
+                /** @description Why we declined an order held for approval, when we did. Null otherwise. */
+                declinedReason: string | null;
                 /**
                  * @description The service the order became, once we have set it up, as `GET /transit/services/{serviceNumber}` takes it.
                  * @example IPT612021859279
@@ -41921,10 +42763,10 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
                  * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
                  */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
             };
             path?: never;
             cookie?: never;
@@ -42003,7 +42845,7 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
-            501: components["responses"]["NotImplemented"];
+            502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -42466,6 +43308,7 @@ export interface operations {
                     orderReference: components["schemas"]["orderReference"];
                     informedConsent: components["schemas"]["informedConsent"];
                     appointmentId: components["schemas"]["appointmentId"];
+                    ntdType?: components["schemas"]["ntdType"];
                     /** @constant */
                     fibreUplift: true;
                 }) & {
@@ -43100,10 +43943,10 @@ export interface operations {
             query?: never;
             header?: {
                 /**
-                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @description **Required.** Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Without it the request answers `400`. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
                  * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
                  */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
             };
             path: {
                 /**
@@ -43118,39 +43961,45 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description (Optional) The SKU of the Bandwidth Product to change to. We
-                     *     ignore it if empty.
-                     *     For Example: "NBN-BW-TC4-100_20-FTN"
+                     * @description The SKU of the Bandwidth Product to change to, from
+                     *     GET /data/services/{ref}/speed-change.
+                     *     For Example: "NBN-BW-TC4-L2-100_40-FTP"
                      */
-                    productSku?: string;
+                    productSku: string;
                     /**
-                     * @description (Optional) The SKU of the Service Restoration SLA to change to. We ignore it if empty.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Optional) The SKU of the Service Restoration SLA to change to. We ignore it if empty.
                      *     A Premium or Enhanced SLA costs extra.
                      *     You cannot set an Enhanced SLA for a (NWAS) Fixed Wireless service, or for a residential-grade bandwidth.
                      *     For Example: "NBN-SLA-TC4-STD"
                      */
                     serviceRestorationSla?: string;
                     /**
-                     * @description (Optional, NCAS (FTTN/FTTB) only) The stability profile to use. We ignore it if empty.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Optional, NCAS (FTTN/FTTB) only) The stability profile to use. We ignore it if empty.
                      *     For Example: "Stable"
                      * @enum {string}
                      */
                     stabilityProfile?: "" | "Standard" | "Stable" | "Repair";
                     /**
-                     * @description (Optional) Changes the VLAN ID the CPE must supply to the UNI
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *
+                     *     (Optional) Changes the VLAN ID the CPE must supply to the UNI
                      *     Port. It applies to Tagged services only. We ignore it if
                      *     empty.
                      *     For Example: "100"
                      */
                     vlanId?: number;
                     /**
-                     * @description (Optional, NCAS (FTTC) only) Requests Wiring Isolation.
+                     * @description **🚧 Coming Soon — not yet available.** `true` is `422`.
+                     *     (Optional, NCAS (FTTC) only) Requests Wiring Isolation.
                      *     You cannot modify any other attribute in this order. You must send a Standard Install `appointmentRef`.
                      * @default false
                      */
                     wiringIsolation?: boolean;
                     /**
-                     * @description (Optional) The nbn Appointment Ref # of an appointment this modification needs.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Optional) The nbn Appointment Ref # of an appointment this modification needs.
                      *     You must send it for the following:
                      *      -  FTTC where `wiringIsolation` is true
                      *      -  FTTP for Hyperfast NTD replacement via NBN Co Install
@@ -43159,61 +44008,74 @@ export interface operations {
                      */
                     appointmentRef?: string;
                     /**
-                     * @description (Optional, NFAS/NCAS only) Changes the End User for this service.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *
+                     *     (Optional, NFAS/NCAS only) Changes the End User for this service.
                      *     For example, "EUP000000000001"
                      */
                     endUserRef?: string;
                     /**
                      * Format: date
-                     * @description (Optional) Changes the Customer Required Date for this order.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *
+                     *     (Optional) Changes the Customer Required Date for this order.
                      *     Date format: "YYYY-MM-DD"
                      *     It applies to NTD replacement orders with delivery details only.
                      */
                     customerRequiredDate?: string;
                     /**
-                     * @description (Optional, NFAS only) Send "true" to disable the Battery Backup for this Product Instance. We ignore "false".
+                     * @description **🚧 Coming Soon — not yet available.** `true` is `422`.
+                     *     (Optional, NFAS only) Send "true" to disable the Battery Backup for this Product Instance. We ignore "false".
                      *     You need Informed Consent from the End User first.
                      * @default false
                      */
                     removeBatteryBackup?: boolean;
                     /**
-                     * @description (Conditional, NHAS only) The Installation Workforce for the network shortfall and missing devices.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Conditional, NHAS only) The Installation Workforce for the network shortfall and missing devices.
                      *     Do not send it for HFC SC24 orders against an existing NTD.
                      *     If a device needs installing, we prefer "NBN Co Install".
                      * @enum {string}
                      */
                     installationWorkforce?: "NBN Co Install" | "NBN Co Install End User" | "RSP Install" | "RSP Install End User";
                     /**
-                     * @description (Conditional, NHAS only) The MAC Address of the existing NTD.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Conditional, NHAS only) The MAC Address of the existing NTD.
                      *     Send it if `installationWorkforce` is "RSP Install" or "RSP Install End User". Do not send it if `installationWorkforce` is "NBN Co Install" or "NBN Co Install End User".
                      */
                     ntdMacAddress?: string;
                     /**
-                     * @description (Conditional, NHAS only) The Serial Number of the existing NTD.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Conditional, NHAS only) The Serial Number of the existing NTD.
                      *     Send it if `installationWorkforce` is "RSP Install" or "RSP Install End User". Do not send it if `installationWorkforce` is "NBN Co Install" or "NBN Co Install End User".
                      */
                     ntdSerialNumber?: string;
                     /**
-                     * @description (Optional, NFAS Residential Hyperfast Uplift only) The type of new Hyperfast NTD to upgrade to.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Optional, NFAS Residential Hyperfast Uplift only) The type of new Hyperfast NTD to upgrade to.
                      *      - "1_PORT" - default option
                      *      - "4_PORT" - additional upgrade fee may apply
                      * @enum {string}
                      */
                     ntdType?: "1_PORT" | "4_PORT";
                     /**
-                     * @description (Optional, NFAS only) Moves the service to a different UNI
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *
+                     *     (Optional, NFAS only) Moves the service to a different UNI
                      *     Port on the NTD. It does not apply to a V3 (1_PORT) NTD.
                      *     The new Port cannot be zero (0), "Used" or reserved.
                      * @enum {integer}
                      */
                     portId?: 1 | 2 | 3 | 4;
                     /**
-                     * @description (Optional, older NFAS only) It does not apply to services with V13, V14 or newer Product Templates.
+                     * @description **🚧 Coming Soon — not yet available.** A value is `422`.
+                     *     (Optional, older NFAS only) It does not apply to services with V13, V14 or newer Product Templates.
                      * @enum {string}
                      */
                     speedAndDuplex?: "Auto Negotiation (10/100/1000Mbps, Half/Full Duplex)" | "100Mbps, Auto Duplex (Half/Full)";
                     /**
-                     * @description For EEAS (Enterprise Ethernet) products only. Asks for this Modify Order to be processed after standard business hours.
+                     * @description **🚧 Coming Soon — not yet available.** `true` is `422`.
+                     *     For EEAS (Enterprise Ethernet) products only. Asks for this Modify Order to be processed after standard business hours.
                      * @default false
                      */
                     afterHours?: boolean;
@@ -43221,7 +44083,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Success */
+            /** @description We accepted the Modify order, as the carrier's ProductOrder. The speed has not changed yet. The order completes in the background. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -43239,7 +44101,7 @@ export interface operations {
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
-            501: components["responses"]["NotImplemented"];
+            502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
@@ -48292,6 +49154,12 @@ export interface operations {
                     /** @example 500 */
                     commitMbps: number;
                     /**
+                     * @description The port to hand the service over on. 10G is included; a faster one is billed monthly.
+                     * @default 10000
+                     * @enum {integer}
+                     */
+                    portSpeedMbps?: 10000 | 25000 | 100000;
+                    /**
                      * @default none
                      * @enum {string}
                      */
@@ -48332,7 +49200,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The order, placed and building. */
+            /** @description The order, placed and building, or `awaiting_approval` for a faster port with no price. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -53274,6 +54142,52 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    create_end_users_from_psa_companies: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    companyIds: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description What was made and matched. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: {
+                            created?: components["schemas"]["EndUserFromPsaCompany"][];
+                            matched?: components["schemas"]["EndUserFromPsaCompany"][];
+                            skipped?: string[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
     search: {
         parameters: {
             query: {
@@ -53346,6 +54260,99 @@ export interface operations {
                 content: {
                     "application/json": {
                         result: components["schemas"]["NetworkOutage"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    list_degradations: {
+        parameters: {
+            query?: {
+                /** @description `open` (the default) returns those still in place, `resolved` those whose capacity was added in the last 30 days, and `all` both. Send several comma-separated. Case does not matter. Any other value answers `422`. */
+                status?: ("open" | "resolved" | "all")[];
+                /** @description Only those at these points of interconnect, by code, comma-separated. Case does not matter. A code that is not a POI where you have a live data service answers `422`, not an empty list. */
+                poi?: string[];
+                /** @description `startedAt` or `updatedAt`, `-` in front for descending. An unknown field is `422`. */
+                sort?: "startedAt" | "-startedAt" | "updatedAt" | "-updatedAt";
+                /** @description Only rows whose searchable fields contain this text, ignoring case. Each list's description names the fields it searches. Send at most 100 characters. A longer value is refused with `422 - validation_failed`. */
+                q?: components["parameters"]["Q"];
+                /**
+                 * @description Only rows changed at or after this time. Send an ISO 8601 date or date-time, such as `2026-11-01` or `2026-11-01T09:00:00Z`. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01T09:00:00Z
+                 */
+                updatedSince?: components["parameters"]["UpdatedSince"];
+                /**
+                 * @description Only rows created at or after this time. Send an ISO 8601 date or date-time. A date alone means the start of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-01
+                 */
+                createdFrom?: components["parameters"]["CreatedFrom"];
+                /**
+                 * @description Only rows created at or before this time. Send an ISO 8601 date or date-time. A date alone includes the whole of that day (UTC). Any other value is refused with `422 - validation_failed`.
+                 * @example 2026-11-30
+                 */
+                createdTo?: components["parameters"]["CreatedTo"];
+                /** @description The page to return, from `1`. A value that is not a whole number of at least 1 is refused with `422 - validation_failed` naming `page`. We never change it for you. */
+                page?: components["parameters"]["Page"];
+                /** @description Rows per page. Send a whole number from `1` to `200`. The default is `50`. A value outside that range, or not a whole number, is refused with `422 - validation_failed` naming `perPage`. We never reduce or round it. */
+                perPage?: components["parameters"]["PerPage"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of degradations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * Format: date-time
+                         * @description When this query was received, in UTC
+                         */
+                        queryDateTime: string;
+                        total: number;
+                        page: number;
+                        perPage: number;
+                        results: components["schemas"]["AccountServiceDegradation"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+        };
+    };
+    get_degradation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The degradation's reference, as `GET /degradations` and the `degradation.*` events give it. */
+                reference: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["AccountServiceDegradation"];
                     };
                 };
             };
@@ -55919,7 +56926,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Nothing was left to bill. The end user is marked finally invoiced, with no new invoice. */
+            /** @description No invoice of ours was made. Nothing was left to bill, or the final charges went to your PSA to invoice. The end user is marked finally invoiced. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -55934,7 +56941,7 @@ export interface operations {
                              */
                             finallyInvoicedThrough?: string | null;
                             /** @enum {string} */
-                            code?: "already_billed_through_end";
+                            code?: "already_billed_through_end" | "sent_to_psa";
                             message?: string;
                         };
                     };
@@ -59219,6 +60226,455 @@ export interface operations {
             501: components["responses"]["NotInSandbox"];
         };
     };
+    get_psa_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: {
+                            connected?: boolean;
+                            /**
+                             * @description The PSA's key, as `providers` lists it.
+                             * @example halopsa
+                             */
+                            provider?: string | null;
+                            /** @example HaloPSA */
+                            providerName?: string | null;
+                            /**
+                             * @description `failed` once the PSA refused a call; `lastError` says why.
+                             * @enum {string|null}
+                             */
+                            status?: "connected" | "failed" | null;
+                            lastError?: string | null;
+                            /**
+                             * @description `psa`: your PSA invoices your linked end users. Each bill run
+                             *     sends it their charges, and we issue them no invoice of ours.
+                             *     `us`: we invoice them as usual and your PSA gets a copy.
+                             * @enum {string|null}
+                             */
+                            whoBills?: "psa" | "us" | null;
+                            /**
+                             * Format: date-time
+                             * @description Only what is billed from this time on is sent.
+                             */
+                            pushFrom?: string | null;
+                            linkedEndUsers?: number;
+                            counts?: {
+                                pending?: number;
+                                sent?: number;
+                                failed?: number;
+                                skipped?: number;
+                            };
+                            providers?: {
+                                key?: string;
+                                name?: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    test_psa_connection: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the PSA answered. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: {
+                            /** @enum {string} */
+                            status?: "connected" | "failed";
+                            lastError?: string | null;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    set_psa_who_bills: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    whoBills: "psa" | "us";
+                };
+            };
+        };
+        responses: {
+            /** @description The choice. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: {
+                            /** @enum {string} */
+                            whoBills?: "psa" | "us";
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    get_psa_mapping: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mapping. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["PsaMapping"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    save_psa_mapping: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @example I-MISC */
+                    default?: string | null;
+                    /** @description An item by product ID. */
+                    products?: {
+                        [key: string]: string | null;
+                    };
+                    /** @description An item by your own charge's ID. */
+                    charges?: {
+                        [key: string]: string | null;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description The mapping, as saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["PsaMapping"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    search_psa_companies: {
+        parameters: {
+            query?: {
+                /** @description A name, or part of one. */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The companies. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results?: {
+                            /**
+                             * @description The company's ID in your PSA.
+                             * @example 1042
+                             */
+                            id?: string;
+                            /** @example Acme Pty Ltd */
+                            name?: string;
+                            /** @description Your PSA's own reference for the company, if it has one. */
+                            reference?: string | null;
+                            /** @description The number of your end user already linked to this company. */
+                            endUser?: string | null;
+                        }[];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    list_psa_pushes: {
+        parameters: {
+            query?: {
+                /** @description Which list. */
+                state?: "pending" | "sent" | "failed" | "skipped";
+                /** @description Page number to retrieve. Defaults to `1`. */
+                page?: number;
+                /** @description Number of pushes per page. Defaults to `50`, maximum `200`. */
+                perPage?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A paginated list of pushes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        total?: number;
+                        page?: number;
+                        perPage?: number;
+                        results?: components["schemas"]["PsaPush"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    retry_psa_push: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The push's ID, as List PSA Pushes gives it.
+                 * @example 3f0c2a8e-7b1d-4c5e-9a2f-6d8b1e0c4a77
+                 */
+                pushId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The push, queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["PsaPush"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    link_psa_company: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The end user's number.
+                 * @example SA123456
+                 */
+                endUser: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The company's ID in your PSA. See Search PSA Companies. */
+                    companyId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The end user's company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["EndUserPsaCompany"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
+    unlink_psa_company: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The end user's number.
+                 * @example SA123456
+                 */
+                endUser: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The end user, now with no company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result?: components["schemas"]["EndUserPsaCompany"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
+            501: components["responses"]["NotInSandbox"];
+        };
+    };
     suspend_trunk: {
         parameters: {
             query?: never;
@@ -61885,6 +63341,17 @@ export interface operations {
                     doNotDisturb?: boolean;
                     anonymousReject?: boolean;
                     callWaiting?: boolean;
+                    /** @description The line's call barring. It is the calling-permission classes the line may dial, and it replaces the current list. Add `International` to let the line call overseas, or remove it to cut international calling in one call. 000 and freecall are never barred. `AUEmergency` and `AUFreecall` stay on whether you send them or not. The answer's `callingPermissionsKept` names any this list left out. */
+                    callingPermissions?: components["schemas"]["CallingPermission"][];
+                    /** @description Maximum concurrent international calls. Send null to remove the line's own limit. It applies only to a line that may call internationally. A limit sent while `International` is not among the calling permissions, after this request's change, is refused with a 422. Removing `International` clears the limit. */
+                    maxInternational?: number | null;
+                    /** @description This line's own list of countries it may call, as ISO 3166 alpha-2 codes. The United Kingdom is `GB`. `null` drops the override, so the line follows your account's list again, which Get Allowed Countries returns. The list applies when `International` is in `callingPermissions`. Calls to Australia and New Zealand follow their own permissions. High-risk destinations stay blocked, and 000 always connects. */
+                    allowedCountries?: string[] | null;
+                    /**
+                     * @description The most this line's outbound calls may cost in a day, ex GST, as a dollar string. At the cap, its new outbound calls stop until midnight Brisbane time. Calls already up carry on. Spend counts a call when it ends. A cap at or below `spendTodayExGst` holds the line at once, and `"0.00"` does too. The answer then reads `spendCapHeld: true`. Raising the cap above `spendTodayExGst` resumes calls at once. `null` removes the cap. 000 always connects.
+                     * @example 50.00
+                     */
+                    dailySpendCapExGst?: string | null;
                 };
             };
         };
@@ -61897,6 +63364,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         result?: components["schemas"]["ResidentialLineSettings"];
+                        /** @description Present only when `callingPermissions` left out a class that is always on. The line keeps it, because 000 and freecall are never barred. */
+                        callingPermissionsKept?: ("AUEmergency" | "AUFreecall")[];
                     };
                 };
             };
@@ -61907,6 +63376,46 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalServerError"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    post_residential_line_spend_cap_release: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description Optional. Send a unique value for this operation, such as a UUID. A retry then never does the work twice. Send the same key and the same request again and you get the stored response, with `Idempotent-Replayed: true`. See Idempotency, above.
+                 * @example 1f8e6b1a-9c4d-4a2e-8b3a-2f6d0c9e7a51
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /**
+                 * @description The line's SIP username. A SIP trunk's username is a 404.
+                 * @example r800321-3fa9c1
+                 */
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The line's call settings, no longer held. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        result: components["schemas"]["ResidentialLineSettings"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["UnprocessableEntity"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalServerError"];
         };
     };
     get_residential_line_voicemail: {
